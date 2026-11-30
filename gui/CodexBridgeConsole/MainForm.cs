@@ -68,6 +68,7 @@ namespace CodexBridgeConsole
         private Label _codexVersionLabel;
         private Label _codexCatalogLabel;
         private CheckBox _codexEnabledCheckBox;
+        private CheckBox _codexReviewEnabledCheckBox;
         private ClaudeRow _hardGatewayRow;
         private ClaudeRow _hardClaudeRow;
         private GptRow _hardGptRow;
@@ -249,7 +250,7 @@ namespace CodexBridgeConsole
 
             _codexEnabledCheckBox = new CheckBox
             {
-                Text = "GPT 系サブエージェント経路を有効にする (impl-hard / impl-standard / impl-light)",
+                Text = "GPT 系サブエージェント経路を有効にする (impl-hard / impl-standard / impl-light / codex-subagent)",
                 AutoSize = true,
                 Margin = new Padding(3, 6, 3, 6)
             };
@@ -270,6 +271,14 @@ namespace CodexBridgeConsole
         private Control BuildReviewContent(int width)
         {
             FlowLayoutPanel content = CreateTabContent();
+            _codexReviewEnabledCheckBox = new CheckBox
+            {
+                Text = "GPT 側のレビュー (codex-review) を有効にする",
+                AutoSize = true,
+                Margin = new Padding(3, 6, 3, 6)
+            };
+            _codexReviewEnabledCheckBox.CheckedChanged += CodexReviewEnabledCheckBox_CheckedChanged;
+            content.Controls.Add(_codexReviewEnabledCheckBox);
             content.Controls.Add(_reviewTable);
 
             TableLayoutPanel claudeTable = CreateDefinitionTable(3, 2);
@@ -926,6 +935,7 @@ namespace CodexBridgeConsole
                 LoadClaudeRow(_lightClaudeRow, _settings.ImplLight.ClaudeModel, _settings.ImplLight.ClaudeEffort);
                 LoadGptRow(_lightGptRow, _settings.ImplLight.CodexModel, _settings.ImplLight.CodexReasoningEffort);
                 _codexEnabledCheckBox.Checked = _settings.CodexEnabled;
+                _codexReviewEnabledCheckBox.Checked = _settings.CodexReviewEnabled;
                 LoadClaudeRow(_claudeReviewRow, _settings.ClaudeReview.ClaudeModel, _settings.ClaudeReview.ClaudeEffort);
                 LoadCodexHomeItems();
 
@@ -1103,7 +1113,7 @@ namespace CodexBridgeConsole
             _codexCatalogLabel.Text = "GPT モデル一覧: " + _codexCatalogText;
 
             string unavailableText = FormatUnavailableFiles(
-                "このタブは保存できない。", _settings.MissingFiles, _settings.UnreadableFiles);
+                "サブエージェントタブの項目は保存できない。", _settings.MissingFiles, _settings.UnreadableFiles);
             if (unavailableText.Length > 0)
             {
                 _missingFilesLabel.Text = unavailableText;
@@ -1112,12 +1122,12 @@ namespace CodexBridgeConsole
             {
                 _missingFilesLabel.Text = "codex_enabled の値が不正である: "
                     + string.Join(", ", _settings.CodexEnabledInvalidFiles)
-                    + "。無効として表示している。保存すると表示どおりの値へ直す。";
+                    + "。無効として表示している。所属タブが保存可能なとき、不正値の定義だけを表示どおりの値へ直す。";
             }
             else if (_settings.CodexEnabledMismatch)
             {
-                _missingFilesLabel.Text = "impl-hard、impl-standard、impl-light の codex_enabled が食い違っている。"
-                    + "3 定義すべてが有効なときだけ有効として表示する。チェックを変えて保存すると 3 定義に同じ値を書く。";
+                _missingFilesLabel.Text = "impl-hard、impl-standard、impl-light、codex-subagent の codex_enabled が食い違っている。"
+                    + "すべて有効なときだけ有効として表示する。チェックを変えて保存すると 4 定義に同じ値を書く。";
             }
             else if (_settings.CodexHomeMismatch)
             {
@@ -1148,13 +1158,30 @@ namespace CodexBridgeConsole
             UpdateReviewCodexStatusLabels();
 
             // review-claude は GPT 側の定義が欠けても単独で保存できるため、そのときは保存できない範囲を GPT 側に限って示す。
-            string unavailableScope = _settings.ClaudeReviewAvailable
-                ? "GPT 側の欄は保存できない。"
-                : "このタブは保存できない。";
             _reviewMissingFilesLabel.Text = FormatUnavailableFiles(
-                unavailableScope,
+                "レビューと実装補助タブの GPT 側項目は保存できない。",
                 _settings.ReviewMissingFiles,
                 _settings.ReviewUnreadableFiles);
+            if (_reviewMissingFilesLabel.Text.Length == 0)
+            {
+                var invalidFiles = new List<string>(_settings.CodexReviewEnabledInvalidFiles);
+                if (!_settings.SubagentTabAvailable)
+                {
+                    invalidFiles.AddRange(_settings.CodexEnabledInvalidFiles);
+                }
+
+                if (invalidFiles.Count > 0)
+                {
+                    _reviewMissingFilesLabel.Text = "codex_enabled の値が不正である: "
+                        + string.Join(", ", invalidFiles)
+                        + "。無効として表示している。保存すると、所属タブが保存可能な不正値だけを表示どおりの値へ直す。";
+                }
+                else if (!_settings.SubagentTabAvailable && _settings.CodexEnabledMismatch)
+                {
+                    _reviewMissingFilesLabel.Text = "impl-hard、impl-standard、impl-light、codex-subagent の codex_enabled が食い違っている。"
+                        + "すべて有効なときだけ有効として表示する。チェックを変えて保存すると、保存可能な対象定義へ同じ値を書く。";
+                }
+            }
             _reviewMissingFilesLabel.Visible = _reviewMissingFilesLabel.Text.Length > 0;
         }
 
@@ -1234,12 +1261,17 @@ namespace CodexBridgeConsole
         private string IdleStatusText()
         {
             var reasons = new List<string>();
-            if (_settings.CodexEnabledInvalidFiles.Count > 0)
+            if (_settings.CanSave && HasSubagentCodexEnabledRepairInAvailableTab())
             {
-                reasons.Add("codex_enabled の不正値を直します");
+                reasons.Add("サブエージェント用 codex_enabled の不正値を直します");
             }
 
-            if (_settings.NeedsCodexHomeAlignment)
+            if (_settings.CanSave && _settings.ReviewTabAvailable && _settings.CodexReviewEnabledInvalidFiles.Count > 0)
+            {
+                reasons.Add("codex-review の codex_enabled の不正値を直します");
+            }
+
+            if (_settings.SubagentTabAvailable && _settings.NeedsCodexHomeAlignment)
             {
                 reasons.Add("codex_home を選択中の値で揃えます");
             }
@@ -1247,6 +1279,23 @@ namespace CodexBridgeConsole
             return reasons.Count == 0
                 ? "変更はありません。"
                 : "保存すると " + string.Join("、", reasons.ToArray()) + "。";
+        }
+
+        private bool HasSubagentCodexEnabledRepairInAvailableTab()
+        {
+            for (int i = 0; i < _settings.CodexEnabledInvalidFiles.Count; i++)
+            {
+                bool isCodexSubagent = string.Equals(
+                    Path.GetFileName(_settings.CodexEnabledInvalidFiles[i]),
+                    "codex-subagent.md",
+                    StringComparison.OrdinalIgnoreCase);
+                if (isCodexSubagent ? _settings.ReviewTabAvailable : _settings.SubagentTabAvailable)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // 状態行の文字色は失敗のときだけ警告色にする。成功と未保存は通常色で区別しない。
@@ -1265,11 +1314,11 @@ namespace CodexBridgeConsole
             UpdateReviewControlState();
         }
 
-        // 対象ファイルが欠けたタブは入力を止める。そのタブは保存の対象から外れ、入力しても書き込まれない。
+        // 保存できないタブの設定欄は入力を止める。サブエージェント用の切り替えは保存可能な側があれば操作できる。
         private void UpdateSubagentControlState()
         {
             bool available = _settings.SubagentTabAvailable;
-            _codexEnabledCheckBox.Enabled = available;
+            _codexEnabledCheckBox.Enabled = available || _settings.ReviewTabAvailable;
             _codexHomeComboBox.Enabled = available;
 
             // 窓口の欄は GPT 経路のトグルに連動させない。経路が無効でも窓口が起動され、再委譲を報告するためである。
@@ -1294,6 +1343,7 @@ namespace CodexBridgeConsole
         private void UpdateReviewControlState()
         {
             bool available = _settings.ReviewTabAvailable;
+            _codexReviewEnabledCheckBox.Enabled = available;
             _claudeReviewRow.ModelComboBox.Enabled = _settings.ClaudeReviewAvailable;
             _claudeReviewRow.EffortComboBox.Enabled = _settings.ClaudeReviewAvailable;
             _claudeReviewUnavailableLabel.Text = _settings.ClaudeReviewUnavailableReason ?? string.Empty;
@@ -1301,8 +1351,12 @@ namespace CodexBridgeConsole
             for (int i = 0; i < _codexAgentRows.Length; i++)
             {
                 CodexAgentRow row = _codexAgentRows[i];
-                row.Gpt.ModelComboBox.Enabled = available;
-                row.Gpt.EffortComboBox.Enabled = available;
+                CheckBox toggle = row.Settings == _settings.CodexReview
+                    ? _codexReviewEnabledCheckBox
+                    : _codexEnabledCheckBox;
+                bool enabled = available && toggle.Checked;
+                row.Gpt.ModelComboBox.Enabled = enabled;
+                row.Gpt.EffortComboBox.Enabled = enabled;
                 row.HomeLabel.Enabled = available;
                 row.SandboxLabel.Enabled = available;
             }
@@ -1317,8 +1371,12 @@ namespace CodexBridgeConsole
                 SyncAgentSettings(_settings.ImplHard, _hardGatewayRow, _hardClaudeRow, _hardGptRow);
                 SyncAgentSettings(_settings.ImplStandard, _standardGatewayRow, _standardClaudeRow, _standardGptRow);
                 SyncAgentSettings(_settings.ImplLight, _lightGatewayRow, _lightClaudeRow, _lightGptRow);
-                _settings.CodexEnabled = _codexEnabledCheckBox.Checked;
                 _settings.CodexHome = SelectedCodexHome();
+            }
+
+            if (_settings.SubagentTabAvailable || _settings.ReviewTabAvailable)
+            {
+                _settings.CodexEnabled = _codexEnabledCheckBox.Checked;
             }
 
             if (_settings.ClaudeReviewAvailable)
@@ -1329,6 +1387,7 @@ namespace CodexBridgeConsole
 
             if (_settings.ReviewTabAvailable)
             {
+                _settings.CodexReviewEnabled = _codexReviewEnabledCheckBox.Checked;
                 for (int i = 0; i < _codexAgentRows.Length; i++)
                 {
                     CodexAgentRow row = _codexAgentRows[i];
@@ -1369,9 +1428,20 @@ namespace CodexBridgeConsole
                 return;
             }
 
-            // 3 定義の値が食い違っているときは、表示上の値が変わらなくてもすべてへ書き戻す必要がある。
+            // 値が食い違っているときは、表示上の値が変わらなくても対象へ書き戻す必要がある。
             // 利用者がトグルを操作したことを保存側へ伝える。
             _settings.CodexEnabledExplicit = true;
+            ControlValueChanged(sender, e);
+        }
+
+        private void CodexReviewEnabledCheckBox_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_loadingControls)
+            {
+                return;
+            }
+
+            _settings.CodexReviewEnabledExplicit = true;
             ControlValueChanged(sender, e);
         }
 
@@ -1567,7 +1637,11 @@ namespace CodexBridgeConsole
                 return false;
             }
 
-            if (result.ChangedFiles.Count == 0)
+            if (_settings.HasChanges || _settings.HasPendingRepairs)
+            {
+                SetSaveStatus("保存可能な定義を保存しました。未保存の変更が残っています。", false);
+            }
+            else if (result.ChangedFiles.Count == 0)
             {
                 SetSaveStatus("保存しました。変更はありません。", false);
             }

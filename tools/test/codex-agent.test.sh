@@ -1501,6 +1501,20 @@ codex_enabled: false" "$DEFAULT_BODY"
   expect_exit3
 }
 
+t_exit3_codex_review_disabled() {
+  write_def "$root/home/.claude/gpt-agents/codex-review.md" "$DEFAULT_FM
+codex_enabled: false" "$DEFAULT_BODY"
+  run_wrapper codex-review
+  expect_exit3
+}
+
+t_exit3_codex_subagent_disabled() {
+  write_def "$root/home/.claude/gpt-agents/codex-subagent.md" "$DEFAULT_FM
+codex_enabled: false" "$DEFAULT_BODY"
+  run_wrapper codex-subagent
+  expect_exit3
+}
+
 t_exit3_no_model_key() {
   write_def "$(home_def)" 'codex_home: ~/.codex-test' "$DEFAULT_BODY"
   run_wrapper "$AGENT"
@@ -1562,6 +1576,24 @@ t_describe_disabled() {
   write_def "$(home_def)" "$DEFAULT_FM
 codex_enabled: false" "$DEFAULT_BODY"
   run_describe "$AGENT"
+  expect_rc 0
+  expect_describe_json disabled codex-disabled 3
+  expect_no_codex_call
+}
+
+t_describe_codex_review_disabled() {
+  write_def "$root/home/.claude/gpt-agents/codex-review.md" "$DEFAULT_FM
+codex_enabled: false" "$DEFAULT_BODY"
+  run_describe codex-review
+  expect_rc 0
+  expect_describe_json disabled codex-disabled 3
+  expect_no_codex_call
+}
+
+t_describe_codex_subagent_disabled() {
+  write_def "$root/home/.claude/gpt-agents/codex-subagent.md" "$DEFAULT_FM
+codex_enabled: false" "$DEFAULT_BODY"
+  run_describe codex-subagent
   expect_rc 0
   expect_describe_json disabled codex-disabled 3
   expect_no_codex_call
@@ -3861,6 +3893,8 @@ run_case "終了コード 2: 空白だけの依頼文" t_exit2_blank_request
 run_case "終了コード 3: 定義が見つからない" t_exit3_no_def
 run_case "終了コード 3: codex が PATH に無い" t_exit3_no_codex
 run_case "終了コード 3: codex_enabled: false" t_exit3_disabled
+run_case "終了コード 3: codex-review の codex_enabled: false" t_exit3_codex_review_disabled
+run_case "終了コード 3: codex-subagent の codex_enabled: false" t_exit3_codex_subagent_disabled
 run_case "終了コード 3: codex_model キーなし" t_exit3_no_model_key
 run_case "終了コード 3: codex_model が空" t_exit3_empty_model
 run_case "--check-copies: 全項目一致と CLAUDE_CONFIG_DIR の配置先" t_check_copies_all_match_and_config_dir
@@ -3878,6 +3912,8 @@ run_case "--describe: ホーム定義だけの実効値を JSON で返す" t_des
 run_case "--describe: プロジェクト側の model と effort を適用する" t_describe_project_overrides
 run_case "--describe: 禁止されたプロジェクト側の変更は invalid で返す" t_describe_project_override_rejected
 run_case "--describe: codex_enabled false は disabled で返す" t_describe_disabled
+run_case "--describe: codex-review の codex_enabled false は disabled で返す" t_describe_codex_review_disabled
+run_case "--describe: codex-subagent の codex_enabled false は disabled で返す" t_describe_codex_subagent_disabled
 run_case "--describe: model 未設定は disabled で返す" t_describe_model_unset
 run_case "--describe: 定義なしは disabled で返す" t_describe_definition_not_found
 run_case "--describe: codex が PATH に無い場合は disabled で返す" t_describe_codex_not_found

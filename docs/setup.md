@@ -452,7 +452,9 @@ bridge 側で追加する設定は無い。ai-cross-review は `codex` を起動
 - レビューだけのときは定義 `codex-review`、`--fix` を付けたときは定義 `codex-subagent` を使う。
 - ai-cross-review は起動の前に、定義ファイルの `codex_sandbox` がレビューなら `read-only`、`--fix` なら `workspace-write` かを確かめ、食い違えば起動しない。`codex-review` の `codex_sandbox` は `read-only` のまま変えない。
 - ai-cross-review は、`codex-agent.sh` の `codex exec` に `approval_policy=never` の指定があるときだけ bridge を経由する。古い `codex-agent.sh` を配置したままだと、bridge を経由せずに `codex` を直接起動する。
-- 定義が無い、`codex` が無いなどで `codex-agent.sh` が終了コード 3 を返したときは、ai-cross-review は `codex` を直接起動する。このときの認証ホームは、実行した環境の `CODEX_HOME`(未設定なら既定ホーム)になる。
+- `codex-agent.sh --describe` の理由が `definition-not-found` のときだけ、ai-cross-review は `codex` を直接起動する。このときの認証ホームは、実行した環境の `CODEX_HOME`(未設定なら既定ホーム)になる。
+- 理由が `codex-disabled` または `model-unset` のときは、ai-cross-review は Claude の客観サブエージェントによる代替へ進む。
+- 理由が `codex-not-found` のときはエラーで止まる。
 
 ### 確認
 
@@ -466,8 +468,9 @@ bridge 側で追加する設定は無い。ai-cross-review は `codex` を起動
    agent-cockpit の経路設定でレビュアーを Claude にしていると、この実行は拒否される(終了コード 2)。先に `node tools/cross-review.js route` で `default` か `codex` であることを確かめる。
 
 2. 出力(stdout)に「Codex でレビューを実行します: codex-agent.sh 経由 (定義: codex-review)」と出て、`codex-agent: agent=codex-review` の監査行に `sandbox=read-only` が出ればよい。パターン 3 では、監査行の `codex_home=` が `.../.codex` であることも確かめる。
-3. 「bridge が未導入のため直接起動へ切り替えます。」と出るときは、`~/.claude/gpt-agents/codex-review.md` の配置、その `codex_enabled` と `codex_model`、`codex` が PATH にあるかを確かめる。
-4. 「approval_policy=never を明示していないため直接起動へ切り替えます」と出るときは、リポジトリを更新し、共通手順 3 で `codex-agent.sh` を配置し直す。
+3. 「bridge が未導入のため直接起動へ切り替えます。」と出るときは、`codex-review` の GPT 側定義が見つかっていない。`~/.claude/gpt-agents/codex-review.md` の配置を確かめる。
+4. 「定義で GPT 側を止めているため subagent 代替に切り替えます。」と出るときは、`codex-review` の `codex_enabled` が `false` か、`codex_model` が空である。レビュー用のアカウントを使う設定なら、設定コンソールのレビュー用の切り替えか定義ファイルの値を確かめる。
+5. 「approval_policy=never を明示していないため直接起動へ切り替えます」と出るときは、リポジトリを更新し、共通手順 3 で `codex-agent.sh` を配置し直す。
 
 ## 連携: + agent-cockpit
 
@@ -528,7 +531,8 @@ agent-cockpit の経路 Codex の指定は再委譲で起動した `impl-*-claud
 - プロジェクト側に置いた定義で、フックの制限が効かず、窓口が転送以外の操作をする:そのフォルダ(worktree なら元のリポジトリのフォルダ)のワークスペースの信頼を受け入れる。信頼が無いと、フックだけが黙って飛ばされる。
 - `codex-agent.sh` が `$'\r': command not found` などで失敗する:行末が CRLF に変わっていて、行末の CR を読み飛ばさない bash(WSL などの bash)で動かしている。LF に戻す。
 - auto mode でサブエージェントが Codex を呼べない:共通手順 4 の `permissions.allow` を確かめる。
-- 終了コード 3 で止まる:`codex` が PATH に無い、GPT 側定義が無い、`codex_enabled: false` になっている、または `codex_model` が空である。窓口は `impl-*-claude` への再委譲を報告し、`codex-review` と `codex-subagent` は再委譲せずに止まる。
+- 終了コード 3 で止まる:`codex` が PATH に無い、GPT 側定義が無い、`codex_enabled: false` になっている、または `codex_model` が空である。`impl-hard`、`impl-standard`、`impl-light` の窓口は `impl-*-claude` への再委譲を報告し、`codex-review` と `codex-subagent` の直接呼び出しは再委譲せずに止まる。
+  ai-cross-review は `codex-disabled` と `model-unset` を Claude の客観サブエージェントによる代替へ回し、`codex-not-found` はエラーとして扱う。
 - `codex_home が存在しない` と出て終了コード 2 で止まる:定義の `codex_home` のディレクトリが無い。パターン 1 と 2 では、「使う定義」の手順で `codex_home` を `~/.codex` に書き換えたかを確かめる。パターン 3 では、`~/.codex-subagent` へのログインを確かめる。
 - 終了コード 75 で止まる:利用上限など GPT 側の事情で実行できなかった。窓口は再委譲を報告し、`codex-review` と `codex-subagent` は終了コードと出力の末尾を返して止まる。
 - 書き込みを行う定義で、監査行は `sandbox=workspace-write` なのに、Codex の起動時の見出しに `sandbox: read-only` と出る(Windows):そのホームの `config.toml` に `[windows]` の `sandbox` の設定が無い。「設定に関する注意」の手順で足す。

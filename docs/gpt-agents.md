@@ -252,7 +252,8 @@ GPT 側の定義は、利用者側の `~/.claude/gpt-agents/<name>.md` を基準
 プロジェクト側のフロントマターにそれ以外のキーがある場合は、利用者側の実効値と一致する場合だけ許す。
 未指定の `codex_sandbox` は `read-only`、未指定の `codex_enabled` は `true` として比べる。
 ただし `codex_enabled` は、どちらかが `false` なら比べずに無効化として扱い、終了コード 3 で止まる。
-GPT 側を止める向きは安全側であり、出荷時の定義をプロジェクト側に置いたまま設定コンソールで利用者側を無効化しても、Claude 側への再委譲が働くようにするためである。
+この判定は `impl-*`、`codex-review`、`codex-subagent` を含むすべての GPT 側定義に適用する。
+`impl-*` が停止した場合は Claude 側への再委譲が働くが、`codex-review` と `codex-subagent` の直接呼び出しは停止して報告する。
 `codex_home` はホームを表す記法を展開し、区切り文字、末尾のスラッシュ、大文字と小文字の違いを揃えて比べる。
 他のキーは行末コメントと引用符を除いた文字列で比べる。
 一致しないキーがある場合や、プロジェクト側のフロントマターが読めない場合は、終了コード 2 で止まる。
@@ -268,10 +269,10 @@ GPT 側を止める向きは安全側であり、出荷時の定義をプロジ�
 GPT 側の定義(`.claude/gpt-agents/<name>.md`)で使うキーは次の 5 つである。
 
 - **codex_home**：`CODEX_HOME` に渡すディレクトリ。必須。`~`、`$USERPROFILE`、`%USERPROFILE%` を実パスへ展開する。存在しなければ実行せずに終了コード 2 で止まる。
-- **codex_model**：`codex exec -m` に渡すモデル名。無いか空の場合は、その定義で GPT 側を使わない設定として終了コード 3 で止まる。区分ごとに GPT 経路の有無を切り替える手段であり、`codex_enabled`(定義をまとめて止める切替)とは役割が異なる。
+- **codex_model**：`codex exec -m` に渡すモデル名。無いか空の場合は、その定義で GPT 側を使わない設定として終了コード 3 で止まる。区分ごとに GPT 経路の有無を切り替える手段であり、`codex_enabled`(定義をまとめて止める切替)とは役割が異なる。`impl-*` の窓口は Claude 側の実装用定義への再委譲を報告するが、`codex-review` と `codex-subagent` の直接呼び出しは停止して報告する。
 - **codex_reasoning_effort**：`-c model_reasoning_effort=` に渡す値。省略時は `medium`。`low`、`medium`、`high`、`xhigh`、`max`、`ultra` のみを受け付ける。どの値が使えるかはモデルによって異なる。`codex debug models` の `supported_reasoning_levels` が正である。
 - **codex_sandbox**：`--sandbox` に渡す値。省略時は `read-only`。`read-only` と `workspace-write` のみを受け付ける。
-- **codex_enabled**：`true` または `false` のみを受け付ける。省略時は `true`。`false` のときは Codex を起動せず終了コード 3 で止まる。それ以外の値は終了コード 2 で止まる。キーを書いて値を空にした場合は省略とみなさず、終了コード 2 で止まる。省略時を `true` とするのは、既存の定義ファイルを書き換えずに動かし続けるためである。
+- **codex_enabled**：`true` または `false` のみを受け付ける。省略時は `true`。`impl-hard`、`impl-standard`、`impl-light`、`codex-review`、`codex-subagent` の全定義で有効であり、`false` のときは Codex を起動せず終了コード 3 で止まる。それ以外の値は終了コード 2 で止まる。キーを書いて値を空にした場合は省略とみなさず、終了コード 2 で止まる。省略時を `true` とするのは、既存の定義ファイルを書き換えずに動かし続けるためである。
 
 `--dangerously-bypass-approvals-and-sandbox` はスクリプトに存在せず、フロントマターからも指定できない。
 承認方針はスクリプトが `-c approval_policy=never` で固定し、フロントマターや呼び出し側の `config.toml` では変えられない。
@@ -291,7 +292,7 @@ Claude 側の定義(`.claude/agents/<name>.md`)のフロントマターは、Cla
 
 - **0**：Codex が正常終了したか、最終報告後の残存プロセスをラッパーが停止した。窓口はラッパーの標準出力から `codex-agent:` で始まる行だけを出た順に加工せず返し、最終報告の本文はメインセッションが `--wait` で取り出す(「完了の報告を取り出す」)。子プロセスの起動失敗の警告(`warning=child-spawn-failed`)かビルドの停止の警告(`warning=sandbox-build-failed`)の行がある場合は、窓口の 1 行目に「検証未実行」と書く。検証はメインセッションが監査で実行し直す(「既知の制約」の「子プロセスを起こす検証は `spawn EPERM` で失敗する」)。
 - **2**：引数、定義ファイルの内容、環境の不備でスクリプトが起動しなかった。フロントマターのキー不足、effort やサンドボックスの不正値、`codex_home` の不在、作業ディレクトリの不在、端末からの起動、空の依頼文がこれにあたる。再委譲せず、終了コードと出力の末尾を報告して終わる。
-- **3**：GPT 側が未導入、無効化、または未設定である。`codex` コマンドが PATH に無い、`.claude/gpt-agents/<name>.md` が見つからない、`codex_enabled: false` が書かれている、`codex_model` が無いか空である、のいずれかに当たる場合である。窓口は再委譲を報告し、ラッパーが出した `codex-agent:` の理由行と `result=` の行を添える。キー名の誤記も `codex_model` の未設定と同じ経路で Claude 側へ倒れるため、理由行で見分けられるようにする。
+- **3**：GPT 側が未導入、無効化、または未設定である。`codex` コマンドが PATH に無い、`.claude/gpt-agents/<name>.md` が見つからない、`codex_enabled: false` が書かれている、`codex_model` が無いか空である、のいずれかに当たる場合である。`impl-*` の窓口は再委譲を報告し、ラッパーが出した `codex-agent:` の理由行と `result=` の行を添える。`codex-review` と `codex-subagent` は Claude 側へ回らず停止して報告する。`impl-*` ではキー名の誤記も `codex_model` の未設定と同じ経路で Claude 側へ倒れるため、理由行で見分けられるようにする。
 - **75**：呼び出し側では直せない GPT 側の事情で実行できなかった。利用上限の場合は `codex-agent: result=rate-limited`、それ以外の場合は `codex-agent: result=unavailable` として理由を区別する。`unavailable` は、いまのところモデルの混雑を示す `Selected model is at capacity` と、終了コード 0 でもツール接続が一度も成立しなかった実行(`code-mode host exited during handshake`)を対象にする。利用上限なら `codex-agent: rate-limit evidence: ...`、それ以外なら `codex-agent: unavailable evidence: ...` の行に判定の根拠を残す。窓口は再委譲を報告し、根拠の行と `result=` の行を添える。
 - **権限判定で拒否された場合**：Bash の実行自体が拒否され、終了コードを得られない。フックによる拒否もこれに含む。
   窓口は、`--new-prompt`、依頼文の Write、転送の 1 行が拒否されたときは、拒否の文言を添えて再委譲を報告する。`--wait` と `--header-of` が拒否されたときは、再委譲せずに拒否の文言を報告して停止する。
