@@ -1481,6 +1481,7 @@ namespace CodexBridgeConsole.Tests
                 Assert.True(settings.NeedsCodexHomeAlignment);
                 Assert.False(settings.HasChanges);
                 Assert.True(settings.NeedsSave);
+                Assert.True(settings.CanSave);
 
                 ConsoleSettingsSaveResult result = settings.Save();
 

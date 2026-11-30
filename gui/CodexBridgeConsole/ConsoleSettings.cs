@@ -215,7 +215,8 @@ namespace CodexBridgeConsole
             {
                 bool subagentNeedsSave = _saveInterrupted
                     || HasSubagentSettingsChanges
-                    || NeedsSubagentDefinitionsCodexEnabledWrite;
+                    || NeedsSubagentDefinitionsCodexEnabledWrite
+                    || NeedsCodexHomeAlignment;
                 bool reviewNeedsSave = _saveInterrupted
                     || HasReviewAgentChanges
                     || NeedsCodexReviewEnabledWrite

@@ -2213,7 +2213,8 @@ namespace CodexBridgeConsole
                 MessageBoxIcon.Warning);
             if (result == DialogResult.Yes)
             {
-                e.Cancel = !SaveSettings();
+                // 保存できないタブの定義へ書く値が残っているときは閉じない。閉じると、その値が黙って失われるためである。
+                e.Cancel = !SaveSettings() || _settings.HasChanges;
             }
             else if (result == DialogResult.Cancel)
             {
