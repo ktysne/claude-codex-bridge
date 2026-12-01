@@ -460,11 +460,25 @@ namespace CodexBridgeConsole.Tests
         }
 
         [Fact]
+        public void Load_TreatsDisabledCodexSubagentAsDisabledAndReportsMismatch()
+        {
+            using (var directory = new TemporaryDirectory())
+            {
+                WriteAllDefinitions(directory, true, null, false);
+
+                ConsoleSettings settings = CreateSettings(directory);
+
+                Assert.False(settings.CodexEnabled);
+                Assert.True(settings.CodexEnabledMismatch);
+            }
+        }
+
+        [Fact]
         public void Save_DisablingCodexAddsFalseToAllCodexDefinitions()
         {
             using (var directory = new TemporaryDirectory())
             {
-                WriteDefinitions(directory);
+                WriteAllDefinitions(directory);
                 ConsoleSettings settings = CreateSettings(directory);
                 settings.CodexEnabled = false;
 
@@ -474,9 +488,11 @@ namespace CodexBridgeConsole.Tests
                 Assert.Contains(GptHardPath, result.ChangedFiles);
                 Assert.Contains(GptStandardPath, result.ChangedFiles);
                 Assert.Contains(GptLightPath, result.ChangedFiles);
+                Assert.Contains(CodexSubagentPath, result.ChangedFiles);
                 Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, GptHardPath));
                 Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, GptStandardPath));
                 Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, GptLightPath));
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, CodexSubagentPath));
             }
         }
 
@@ -498,6 +514,42 @@ namespace CodexBridgeConsole.Tests
                 Assert.Equal(hardBefore, File.ReadAllBytes(GetPath(directory, GptHardPath)));
                 Assert.Equal(standardBefore, File.ReadAllBytes(GetPath(directory, GptStandardPath)));
                 Assert.Equal(lightBefore, File.ReadAllBytes(GetPath(directory, GptLightPath)));
+            }
+        }
+
+        [Fact]
+        public void Save_WithoutChangingEitherToggleLeavesMissingCodexEnabledKeysAbsent()
+        {
+            using (var directory = new TemporaryDirectory())
+            {
+                WriteAllDefinitions(directory);
+                var settings = CreateSettings(directory);
+
+                ConsoleSettingsSaveResult result = settings.Save();
+
+                Assert.True(result.Succeeded);
+                Assert.Empty(result.ChangedFiles);
+                Assert.DoesNotContain("codex_enabled", ReadDefinition(directory, CodexReviewPath));
+                Assert.DoesNotContain("codex_enabled", ReadDefinition(directory, CodexSubagentPath));
+            }
+        }
+
+        [Fact]
+        public void Save_OperatingBothEnabledTogglesDoesNotAddMissingKeys()
+        {
+            using (var directory = new TemporaryDirectory())
+            {
+                WriteAllDefinitions(directory);
+                var settings = CreateSettings(directory);
+                settings.CodexEnabledExplicit = true;
+                settings.CodexReviewEnabledExplicit = true;
+
+                ConsoleSettingsSaveResult result = settings.Save();
+
+                Assert.True(result.Succeeded);
+                Assert.Empty(result.ChangedFiles);
+                Assert.DoesNotContain("codex_enabled", ReadDefinition(directory, CodexReviewPath));
+                Assert.DoesNotContain("codex_enabled", ReadDefinition(directory, CodexSubagentPath));
             }
         }
 
@@ -672,7 +724,7 @@ namespace CodexBridgeConsole.Tests
                 settings.CodexEnabledExplicit = true;
 
                 Assert.Equal(
-                    new[] { "codex_enabled: 3 定義へ「有効」を書き戻す" },
+                    new[] { "codex_enabled: 4 定義へ「有効」を書き戻す" },
                     settings.DescribeChanges());
             }
         }
@@ -1429,6 +1481,7 @@ namespace CodexBridgeConsole.Tests
                 Assert.True(settings.NeedsCodexHomeAlignment);
                 Assert.False(settings.HasChanges);
                 Assert.True(settings.NeedsSave);
+                Assert.True(settings.CanSave);
 
                 ConsoleSettingsSaveResult result = settings.Save();
 
@@ -1649,27 +1702,29 @@ namespace CodexBridgeConsole.Tests
         }
 
         [Fact]
-        public void Save_AlignsCodexEnabledAcrossTheThreeGptDefinitions()
+        public void Save_AlignsCodexEnabledAcrossAllFourSubagentDefinitions()
         {
             using (var directory = new TemporaryDirectory())
             {
-                WriteDefinitions(directory);
+                WriteAllDefinitions(directory);
                 WriteDefinition(directory, GptHardPath, GptHardDefinition(false));
                 var settings = CreateSettings(directory);
 
                 Assert.True(settings.CodexEnabledMismatch);
                 Assert.False(settings.CodexEnabled);
 
-                // 表示上の値が変わらない操作でも、明示すれば 3 定義へ書き戻す。
+                // 表示上の値が変わらない操作でも、明示すれば 4 定義へ書き戻す。
                 settings.CodexEnabledExplicit = true;
                 ConsoleSettingsSaveResult result = settings.Save();
 
                 Assert.True(result.Succeeded);
                 Assert.Contains(GptStandardPath, result.ChangedFiles);
                 Assert.Contains(GptLightPath, result.ChangedFiles);
+                Assert.Contains(CodexSubagentPath, result.ChangedFiles);
                 Assert.Contains("codex_enabled: false\n", ReadDefinition(directory, GptHardPath));
                 Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, GptStandardPath));
                 Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, GptLightPath));
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, CodexSubagentPath));
                 Assert.False(settings.CodexEnabledMismatch);
                 Assert.False(settings.NeedsSave);
             }
@@ -1895,13 +1950,12 @@ namespace CodexBridgeConsole.Tests
         }
 
         [Fact]
-        public void Save_CodexEnabledToggleDoesNotWriteToCodexAgents()
+        public void Save_CodexEnabledToggleWritesCodexSubagentButDoesNotWriteCodexReview()
         {
             using (var directory = new TemporaryDirectory())
             {
                 WriteAllDefinitions(directory);
                 byte[] reviewBefore = File.ReadAllBytes(GetPath(directory, CodexReviewPath));
-                byte[] subagentBefore = File.ReadAllBytes(GetPath(directory, CodexSubagentPath));
                 var settings = CreateSettings(directory);
 
                 settings.CodexEnabled = false;
@@ -1909,12 +1963,116 @@ namespace CodexBridgeConsole.Tests
 
                 Assert.True(result.Succeeded);
                 Assert.Contains(GptLightPath, result.ChangedFiles);
+                Assert.Contains(CodexSubagentPath, result.ChangedFiles);
                 Assert.DoesNotContain(CodexReviewPath, result.ChangedFiles);
-                Assert.DoesNotContain(CodexSubagentPath, result.ChangedFiles);
                 Assert.Equal(reviewBefore, File.ReadAllBytes(GetPath(directory, CodexReviewPath)));
-                Assert.Equal(subagentBefore, File.ReadAllBytes(GetPath(directory, CodexSubagentPath)));
                 Assert.DoesNotContain("codex_enabled", ReadDefinition(directory, CodexReviewPath));
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, CodexSubagentPath));
+            }
+        }
+
+        [Fact]
+        public void Save_CodexReviewToggleWritesOnlyCodexReview()
+        {
+            using (var directory = new TemporaryDirectory())
+            {
+                WriteAllDefinitions(directory);
+                byte[] subagentBefore = File.ReadAllBytes(GetPath(directory, CodexSubagentPath));
+                var settings = CreateSettings(directory);
+                settings.CodexReviewEnabled = false;
+
+                ConsoleSettingsSaveResult result = settings.Save();
+
+                Assert.True(result.Succeeded);
+                Assert.Equal(new[] { CodexReviewPath }, result.ChangedFiles);
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, CodexReviewPath));
+                Assert.Equal(subagentBefore, File.ReadAllBytes(GetPath(directory, CodexSubagentPath)));
                 Assert.DoesNotContain("codex_enabled", ReadDefinition(directory, CodexSubagentPath));
+                Assert.True(settings.CodexEnabled);
+            }
+        }
+
+        [Fact]
+        public void Save_RepairsInvalidCodexEnabledOnlyInCodexReviewAndCodexSubagent()
+        {
+            using (var directory = new TemporaryDirectory())
+            {
+                WriteAllDefinitions(directory);
+                WriteDefinition(
+                    directory,
+                    CodexReviewPath,
+                    CodexReviewDefinition().Replace(
+                        "codex_sandbox: read-only\n",
+                        "codex_sandbox: read-only\ncodex_enabled: typo\n"));
+                WriteDefinition(
+                    directory,
+                    CodexSubagentPath,
+                    CodexSubagentDefinition().Replace(
+                        "codex_sandbox: workspace-write\n",
+                        "codex_sandbox: workspace-write\ncodex_enabled: typo\n"));
+                var settings = CreateSettings(directory);
+
+                Assert.False(settings.CodexEnabled);
+                Assert.False(settings.CodexReviewEnabled);
+                Assert.Single(settings.CodexReviewEnabledInvalidFiles);
+                Assert.Contains(CodexSubagentPath, settings.CodexEnabledInvalidFiles[0]);
+
+                ConsoleSettingsSaveResult result = settings.Save();
+
+                Assert.True(result.Succeeded);
+                Assert.Equal(new[] { CodexReviewPath, CodexSubagentPath }, result.ChangedFiles);
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, CodexReviewPath));
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, CodexSubagentPath));
+                Assert.Empty(settings.CodexReviewEnabledInvalidFiles);
+                Assert.Empty(settings.CodexEnabledInvalidFiles);
+            }
+        }
+
+        [Fact]
+        public void Save_SubagentToggleCanSaveImplDefinitionsWhenCodexSubagentFileIsMissing()
+        {
+            using (var directory = new TemporaryDirectory())
+            {
+                WriteAllDefinitions(directory);
+                File.Delete(GetPath(directory, CodexSubagentPath));
+                var settings = CreateSettings(directory);
+                settings.CodexEnabled = false;
+                settings.ImplHard.ClaudeModel = "claude-hard-model-updated";
+
+                ConsoleSettingsSaveResult result = settings.Save();
+
+                Assert.True(result.Succeeded);
+                Assert.Equal(
+                    new[] { ClaudeHardPath, GptHardPath, GptStandardPath, GptLightPath },
+                    result.ChangedFiles);
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, GptHardPath));
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, GptStandardPath));
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, GptLightPath));
+                Assert.False(File.Exists(GetPath(directory, CodexSubagentPath)));
+            }
+        }
+
+        [Fact]
+        public void Save_SubagentToggleWritesCodexSubagentWhenImplTabIsUnavailable()
+        {
+            using (var directory = new TemporaryDirectory())
+            {
+                WriteAllDefinitions(directory, true);
+                File.Delete(GetPath(directory, GptHardPath));
+                var settings = CreateSettings(directory);
+                Assert.False(settings.SubagentTabAvailable);
+                Assert.True(settings.ReviewTabAvailable);
+                settings.CodexEnabled = false;
+                settings.CodexEnabledExplicit = true;
+
+                ConsoleSettingsSaveResult result = settings.Save();
+
+                Assert.True(result.Succeeded);
+                Assert.Equal(new[] { CodexSubagentPath }, result.ChangedFiles);
+                Assert.Contains("codex_enabled: \"false\"", ReadDefinition(directory, CodexSubagentPath));
+                Assert.False(File.Exists(GetPath(directory, GptHardPath)));
+                Assert.Contains("codex_enabled: true\n", ReadDefinition(directory, GptStandardPath));
+                Assert.Contains("codex_enabled: true\n", ReadDefinition(directory, GptLightPath));
             }
         }
 
@@ -1984,32 +2142,66 @@ namespace CodexBridgeConsole.Tests
             }
         }
 
-        private static void WriteAllDefinitions(TemporaryDirectory directory)
+        [Fact]
+        public void ReloadPreservingEdits_ReportsCodexEnabledConflictForCodexReviewAndCodexSubagent()
         {
-            WriteDefinitions(directory);
-            WriteDefinition(directory, CodexReviewPath, CodexReviewDefinition());
-            WriteDefinition(directory, CodexSubagentPath, CodexSubagentDefinition());
+            using (var directory = new TemporaryDirectory())
+            {
+                WriteAllDefinitions(directory, true, true, true);
+                var settings = CreateSettings(directory);
+                settings.CodexEnabledExplicit = true;
+                settings.CodexReviewEnabledExplicit = true;
+                WriteDefinition(directory, CodexReviewPath, CodexReviewDefinition(false));
+                WriteDefinition(directory, CodexSubagentPath, CodexSubagentDefinition(false));
+
+                IReadOnlyList<string> conflicts = settings.ReloadPreservingEdits();
+
+                Assert.Equal(
+                    new[]
+                    {
+                        CodexSubagentPath + " の codex_enabled: 外部で 無効 に変わったが、入力中の 有効 を優先する",
+                        CodexReviewPath + " の codex_enabled: 外部で 無効 に変わったが、入力中の 有効 を優先する"
+                    },
+                    conflicts);
+                Assert.True(settings.CodexEnabled);
+                Assert.True(settings.CodexReviewEnabled);
+                Assert.True(settings.CodexEnabledExplicit);
+                Assert.True(settings.CodexReviewEnabledExplicit);
+            }
+        }
+
+        private static void WriteAllDefinitions(
+            TemporaryDirectory directory,
+            bool? codexEnabled = null,
+            bool? codexReviewEnabled = null,
+            bool? codexSubagentEnabled = null)
+        {
+            WriteDefinitions(directory, codexEnabled);
+            WriteDefinition(directory, CodexReviewPath, CodexReviewDefinition(codexReviewEnabled));
+            WriteDefinition(directory, CodexSubagentPath, CodexSubagentDefinition(codexSubagentEnabled));
         }
 
         // 実際の .claude/gpt-agents/codex-review.md と同じく codex_home に行内コメントを持たせる。
-        private static string CodexReviewDefinition()
+        private static string CodexReviewDefinition(bool? codexEnabled = null)
         {
             return "---\n"
                 + "codex_home: ~/.codex  # 通常利用とレビュー\n"
                 + "codex_model: gpt-review-model\n"
                 + "codex_reasoning_effort: medium\n"
                 + "codex_sandbox: read-only\n"
+                + FormatCodexEnabledLine(codexEnabled)
                 + "---\n"
                 + "レビューの本文を1行置く。\n";
         }
 
-        private static string CodexSubagentDefinition()
+        private static string CodexSubagentDefinition(bool? codexEnabled = null)
         {
             return "---\n"
                 + "codex_home: ~/.codex-subagent\n"
                 + "codex_model: gpt-subagent-model\n"
                 + "codex_reasoning_effort: high\n"
                 + "codex_sandbox: workspace-write\n"
+                + FormatCodexEnabledLine(codexEnabled)
                 + "---\n"
                 + "実装補助の本文を1行置く。\n";
         }
@@ -2059,7 +2251,7 @@ namespace CodexBridgeConsole.Tests
 
         private static void WriteMismatchedDefinitions(TemporaryDirectory directory)
         {
-            WriteDefinitions(directory);
+            WriteAllDefinitions(directory, true, null, true);
             WriteDefinition(
                 directory,
                 GptStandardPath,

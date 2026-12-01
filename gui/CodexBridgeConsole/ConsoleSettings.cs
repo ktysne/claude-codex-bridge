@@ -44,17 +44,24 @@ namespace CodexBridgeConsole
             new DefinitionPath(Path.Combine("gpt-agents", "codex-subagent.md"), DefinitionKind.CodexSubagent, SettingsTab.Review)
         };
 
-        // codex_home と codex_enabled を書かない定義。CLAUDE.md の「用途固定の原則」が認証ホームを固定しており、
-        // この 2 定義は Claude 側へフォールバックしないためである。
+        // codex_home を書かない定義。CLAUDE.md の「用途固定の原則」が認証ホームを固定しているためである。
         private static readonly DefinitionKind[] CodexAgentKinds =
         {
             DefinitionKind.CodexReview,
             DefinitionKind.CodexSubagent
         };
 
-        // codex_enabled と codex_home は、この 3 定義をまとめて 1 つの設定として扱う。
+        // codex_enabled は 4 定義をまとめて扱い、codex_home は GPT 側の 3 定義をまとめて扱う。
         // 定義ごとに違う値を持たせると、一部の区分だけ別の認証ホームで動く状態を画面から作れてしまう。
         // 区分ごとに GPT 経路の有無を切り替える手段は codex_model の未設定である。
+        private static readonly DefinitionKind[] SubagentCodexEnabledKinds =
+        {
+            DefinitionKind.GptHard,
+            DefinitionKind.GptStandard,
+            DefinitionKind.GptLight,
+            DefinitionKind.CodexSubagent
+        };
+
         private static readonly DefinitionKind[] GptDefinitionKinds =
         {
             DefinitionKind.GptHard,
@@ -73,7 +80,11 @@ namespace CodexBridgeConsole
         private AgentSettings _loadedClaudeReview;
         private readonly Dictionary<DefinitionKind, CodexAgentSettings> _loadedCodexAgents =
             new Dictionary<DefinitionKind, CodexAgentSettings>();
-        private bool _loadedCodexEnabled;
+        private bool _loadedCodexEnabledForSubagents;
+        private bool _loadedCodexEnabledForCodexSubagent;
+        private bool _loadedCodexReviewEnabled;
+        private bool _codexEnabledSubagentDefinitionsExplicit;
+        private bool _codexEnabledCodexSubagentExplicit;
         private bool _saveInterrupted;
 
         public ConsoleSettings()
@@ -119,13 +130,28 @@ namespace CodexBridgeConsole
 
         public bool CodexEnabled { get; set; }
 
+        public bool CodexReviewEnabled { get; set; }
+
+        public bool CodexReviewEnabledExplicit { get; set; }
+
+        public IReadOnlyList<string> CodexReviewEnabledInvalidFiles { get; private set; }
+
         public bool CodexEnabledMismatch { get; private set; }
 
         public IReadOnlyList<string> CodexEnabledInvalidFiles { get; private set; }
 
         // 画面でトグルを操作したことを示す。定義ごとの値が食い違っているとき、
         // 表示上の値が変わらなくてもすべてへ書き戻せるようにするためである。
-        public bool CodexEnabledExplicit { get; set; }
+        public bool CodexEnabledExplicit
+        {
+            get { return _codexEnabledSubagentDefinitionsExplicit || _codexEnabledCodexSubagentExplicit; }
+
+            set
+            {
+                _codexEnabledSubagentDefinitionsExplicit = value;
+                _codexEnabledCodexSubagentExplicit = value;
+            }
+        }
 
         // 選択中の認証ホーム。GPT 側 3 定義の codex_home を 1 つの設定として扱う。
         // 値の形は定義ファイルと同じ ~/<ディレクトリ名> である。
@@ -187,8 +213,14 @@ namespace CodexBridgeConsole
         {
             get
             {
-                bool subagentNeedsSave = _saveInterrupted || HasSubagentChanges || HasPendingRepairs;
-                bool reviewNeedsSave = _saveInterrupted || HasReviewChanges;
+                bool subagentNeedsSave = _saveInterrupted
+                    || HasSubagentSettingsChanges
+                    || NeedsSubagentDefinitionsCodexEnabledWrite
+                    || NeedsCodexHomeAlignment;
+                bool reviewNeedsSave = _saveInterrupted
+                    || HasReviewAgentChanges
+                    || NeedsCodexReviewEnabledWrite
+                    || NeedsCodexSubagentEnabledWrite;
                 bool claudeReviewNeedsSave = _saveInterrupted || HasClaudeReviewChanges;
                 return (SubagentTabAvailable && subagentNeedsSave)
                     || (ReviewTabAvailable && reviewNeedsSave)
@@ -196,9 +228,9 @@ namespace CodexBridgeConsole
             }
         }
 
-        private bool HasSubagentChanges
+        private bool HasSubagentSettingsChanges
         {
-            get { return DescribeSubagentChanges().Count > 0; }
+            get { return DescribeSubagentSettingsChanges().Count > 0; }
         }
 
         private bool HasReviewChanges
@@ -206,16 +238,68 @@ namespace CodexBridgeConsole
             get { return DescribeReviewChanges().Count > 0; }
         }
 
+        private bool HasReviewAgentChanges
+        {
+            get { return DescribeReviewAgentChanges().Count > 0; }
+        }
+
         private bool HasClaudeReviewChanges
         {
             get { return DescribeClaudeReviewChanges().Count > 0; }
+        }
+
+        private bool NeedsSubagentDefinitionsCodexEnabledWrite
+        {
+            get
+            {
+                if (CodexEnabled != _loadedCodexEnabledForSubagents
+                    || _codexEnabledSubagentDefinitionsExplicit)
+                {
+                    return true;
+                }
+
+                for (int i = 0; i < GptDefinitionKinds.Length; i++)
+                {
+                    if (IsCodexEnabledInvalid(GptDefinitionKinds[i]))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        private bool NeedsCodexSubagentEnabledWrite
+        {
+            get
+            {
+                return CodexEnabled != _loadedCodexEnabledForCodexSubagent
+                    || _codexEnabledCodexSubagentExplicit
+                    || IsCodexEnabledInvalid(DefinitionKind.CodexSubagent);
+            }
+        }
+
+        private bool NeedsCodexReviewEnabledWrite
+        {
+            get
+            {
+                return CodexReviewEnabled != _loadedCodexReviewEnabled
+                    || CodexReviewEnabledExplicit
+                    || CodexReviewEnabledInvalidFiles.Count > 0;
+            }
         }
 
         // codex_enabled の不正値と codex_home の食い違いは、利用者が何も変えなくても保存で直す。
         // 修復待ちは未保存の変更ではないが、保存する意味がある状態として区別する。
         public bool HasPendingRepairs
         {
-            get { return CodexEnabledInvalidFiles.Count > 0 || NeedsCodexHomeAlignment; }
+            get
+            {
+                return CodexEnabledInvalidFiles.Count > 0
+                    || CodexReviewEnabledInvalidFiles.Count > 0
+                    || NeedsCodexHomeAlignment;
+            }
         }
 
         // 食い違った codex_home を選択中の値で揃えられる状態。
@@ -260,6 +344,30 @@ namespace CodexBridgeConsole
         }
 
         private List<string> DescribeSubagentChanges()
+        {
+            var changes = DescribeSubagentSettingsChanges();
+            bool subagentValueChanged = CodexEnabled != _loadedCodexEnabledForSubagents;
+            bool codexSubagentValueChanged = CodexEnabled != _loadedCodexEnabledForCodexSubagent;
+            if (subagentValueChanged || codexSubagentValueChanged
+                || _codexEnabledSubagentDefinitionsExplicit || _codexEnabledCodexSubagentExplicit)
+            {
+                bool writeImplDefinitions = subagentValueChanged || _codexEnabledSubagentDefinitionsExplicit;
+                bool writeCodexSubagent = codexSubagentValueChanged || _codexEnabledCodexSubagentExplicit;
+                string target = writeImplDefinitions && writeCodexSubagent
+                    ? "4 定義"
+                    : writeImplDefinitions
+                        ? "impl-hard、impl-standard、impl-light"
+                        : "codex-subagent";
+                changes.Add(
+                    "codex_enabled: " + target + "へ「"
+                    + FormatCodexEnabled(CodexEnabled)
+                    + "」を書き戻す");
+            }
+
+            return changes;
+        }
+
+        private List<string> DescribeSubagentSettingsChanges()
         {
             var changes = new List<string>();
             AddGatewayChanges(
@@ -317,26 +425,36 @@ namespace CodexBridgeConsole
                     + FormatValue(CodexHome));
             }
 
-            if (CodexEnabled != _loadedCodexEnabled)
+            return changes;
+        }
+
+        private List<string> DescribeReviewChanges()
+        {
+            var changes = DescribeReviewAgentChanges();
+            if (CodexReviewEnabled != _loadedCodexReviewEnabled || CodexReviewEnabledExplicit)
             {
-                changes.Add(
-                    "codex_enabled: "
-                    + FormatCodexEnabled(_loadedCodexEnabled)
-                    + " → "
-                    + FormatCodexEnabled(CodexEnabled));
-            }
-            else if (CodexEnabledExplicit)
-            {
-                changes.Add(
-                    "codex_enabled: 3 定義へ「"
-                    + FormatCodexEnabled(CodexEnabled)
-                    + "」を書き戻す");
+                string definitionPath = GetRelativePath(DefinitionKind.CodexReview);
+                if (CodexReviewEnabled != _loadedCodexReviewEnabled)
+                {
+                    changes.Add(
+                        definitionPath + " の codex_enabled: "
+                        + FormatCodexEnabled(_loadedCodexReviewEnabled)
+                        + " → "
+                        + FormatCodexEnabled(CodexReviewEnabled));
+                }
+                else
+                {
+                    changes.Add(
+                        definitionPath + " の codex_enabled: 「"
+                        + FormatCodexEnabled(CodexReviewEnabled)
+                        + "」を書き戻す");
+                }
             }
 
             return changes;
         }
 
-        private List<string> DescribeReviewChanges()
+        private List<string> DescribeReviewAgentChanges()
         {
             var changes = new List<string>();
             for (int i = 0; i < CodexAgentKinds.Length; i++)
@@ -476,11 +594,24 @@ namespace CodexBridgeConsole
             AgentSettings previousStandard = _loadedImplStandard.Clone();
             AgentSettings previousLight = _loadedImplLight.Clone();
             bool editedCodexEnabled = CodexEnabled;
-            bool codexEnabledEdited = CodexEnabledExplicit || CodexEnabled != _loadedCodexEnabled;
+            bool codexEnabledEdited = CodexEnabledExplicit
+                || CodexEnabled != _loadedCodexEnabledForSubagents
+                || CodexEnabled != _loadedCodexEnabledForCodexSubagent;
+            bool editedCodexReviewEnabled = CodexReviewEnabled;
+            bool codexReviewEnabledEdited = CodexReviewEnabledExplicit
+                || CodexReviewEnabled != _loadedCodexReviewEnabled;
+            bool? previousCodexReviewEnabled = ReadFileCodexEnabled(DefinitionKind.CodexReview);
             string editedCodexHome = CodexHome;
             string previousCodexHome = _loadedCodexHome;
             var editedCodexAgents = new Dictionary<DefinitionKind, CodexAgentSettings>();
             var previousCodexAgents = new Dictionary<DefinitionKind, CodexAgentSettings>();
+            var previousCodexEnabled = new Dictionary<DefinitionKind, bool?>();
+            for (int i = 0; i < SubagentCodexEnabledKinds.Length; i++)
+            {
+                DefinitionKind kind = SubagentCodexEnabledKinds[i];
+                previousCodexEnabled.Add(kind, ReadFileCodexEnabled(kind));
+            }
+
             for (int i = 0; i < CodexAgentKinds.Length; i++)
             {
                 DefinitionKind kind = CodexAgentKinds[i];
@@ -488,11 +619,7 @@ namespace CodexBridgeConsole
                 previousCodexAgents.Add(kind, _loadedCodexAgents[kind].Clone());
             }
 
-            // codex_enabled は 3 定義の集約値を画面に出すが、外部変更の検出は定義ごとに行う。
-            // 集約値だけを比べると、一部だけが外部で変わった場合を見逃す。
-            bool? previousHardEnabled = ReadFileCodexEnabled(DefinitionKind.GptHard);
-            bool? previousStandardEnabled = ReadFileCodexEnabled(DefinitionKind.GptStandard);
-            bool? previousLightEnabled = ReadFileCodexEnabled(DefinitionKind.GptLight);
+            // 集約値だけを比べると、一部の定義だけが外部で変わった場合を見逃す。
             string previousHardCodexHome = ReadFileCodexHome(DefinitionKind.GptHard);
             string previousStandardCodexHome = ReadFileCodexHome(DefinitionKind.GptStandard);
 
@@ -529,14 +656,25 @@ namespace CodexBridgeConsole
 
             if (codexEnabledEdited)
             {
-                AddCodexEnabledConflict(
-                    conflicts, DefinitionKind.GptHard, previousHardEnabled, editedCodexEnabled);
-                AddCodexEnabledConflict(
-                    conflicts, DefinitionKind.GptStandard, previousStandardEnabled, editedCodexEnabled);
-                AddCodexEnabledConflict(
-                    conflicts, DefinitionKind.GptLight, previousLightEnabled, editedCodexEnabled);
+                for (int i = 0; i < SubagentCodexEnabledKinds.Length; i++)
+                {
+                    DefinitionKind kind = SubagentCodexEnabledKinds[i];
+                    AddCodexEnabledConflict(conflicts, kind, previousCodexEnabled[kind], editedCodexEnabled);
+                }
+
                 CodexEnabled = editedCodexEnabled;
                 CodexEnabledExplicit = true;
+            }
+
+            if (codexReviewEnabledEdited)
+            {
+                AddCodexEnabledConflict(
+                    conflicts,
+                    DefinitionKind.CodexReview,
+                    previousCodexReviewEnabled,
+                    editedCodexReviewEnabled);
+                CodexReviewEnabled = editedCodexReviewEnabled;
+                CodexReviewEnabledExplicit = true;
             }
 
             for (int i = 0; i < CodexAgentKinds.Length; i++)
@@ -755,7 +893,8 @@ namespace CodexBridgeConsole
             FrontMatterFile gptLight;
             bool hasLight = _files.TryGetValue(GetRelativePath(DefinitionKind.GptLight), out gptLight);
 
-            CodexEnabled = ReadAggregatedCodexEnabled();
+            CodexEnabled = ReadAggregatedCodexEnabled(SubagentCodexEnabledKinds);
+            CodexReviewEnabled = ReadFileCodexEnabled(DefinitionKind.CodexReview) ?? true;
             RefreshCodexEnabledMismatch();
 
             // 選択肢は CodexHome より先に決める。CodexHome の設定子が一覧との照合を行うためである。
@@ -805,7 +944,7 @@ namespace CodexBridgeConsole
 
             // 保存できないタブの項目は書き込まない。編集が残っているときだけ理由を返し、
             // 黙って編集を捨てないようにする。編集の無いタブの欠落はもう片方の保存を止めない。
-            if (!subagentTabAvailable && HasSubagentChanges)
+            if (!subagentTabAvailable && HasSubagentSettingsChanges)
             {
                 AddUnavailableFileErrors(MissingFiles, UnreadableFiles, errors);
             }
@@ -962,7 +1101,25 @@ namespace CodexBridgeConsole
             {
                 for (int i = 0; i < CodexAgentKinds.Length; i++)
                 {
-                    ApplyCodexAgent(CodexAgentKinds[i]);
+                    DefinitionKind kind = CodexAgentKinds[i];
+                    if (kind == DefinitionKind.CodexReview)
+                    {
+                        ApplyCodexEnabled(
+                            kind,
+                            CodexReviewEnabled,
+                            _loadedCodexReviewEnabled,
+                            CodexReviewEnabledExplicit);
+                    }
+                    else if (kind == DefinitionKind.CodexSubagent)
+                    {
+                        ApplyCodexEnabled(
+                            kind,
+                            CodexEnabled,
+                            _loadedCodexEnabledForCodexSubagent,
+                            _codexEnabledCodexSubagentExplicit);
+                    }
+
+                    ApplyCodexAgent(kind);
                 }
             }
 
@@ -1002,7 +1159,7 @@ namespace CodexBridgeConsole
             RefreshCodexEnabledMismatch();
             RefreshCodexHomeMismatch();
             LastValidationErrors = ReadOnly(new List<string>());
-            SaveLoadedValues();
+            SaveLoadedValues(subagentTabAvailable, reviewTabAvailable, reviewTabAvailable);
             return new ConsoleSettingsSaveResult(
                 true,
                 LastValidationErrors,
@@ -1211,26 +1368,32 @@ namespace CodexBridgeConsole
                 file.SetValue(CodexHomeKey, CodexHome);
             }
 
-            // トグルを操作していないときは codex_enabled に触れない。
-            // 定義ごとの値が食い違っている場合に、一部を黙って書き換えないためである。
-            // 不正値が書かれている定義は、保存のたびに正しい値へ直す。
-            // 直さないとスクリプトが終了コード 2 で止まり続けるためである。
-            // 直す対象は不正値を持つ定義だけとする。正常な定義を巻き添えにしないためである。
-            if (CodexEnabled != _loadedCodexEnabled
-                || CodexEnabledExplicit
-                || IsCodexEnabledInvalid(kind))
-            {
-                SetCodexEnabled(file, CodexEnabled);
-            }
+            ApplyCodexEnabled(
+                kind,
+                CodexEnabled,
+                _loadedCodexEnabledForSubagents,
+                _codexEnabledSubagentDefinitionsExplicit);
 
             ApplyCodexModelAndEffort(file, settings.CodexModel, settings.CodexReasoningEffort);
         }
 
-        // codex_home と codex_enabled には触れない(CodexAgentKinds を参照)。
+        // codex_home には触れない(CodexAgentKinds を参照)。
         private void ApplyCodexAgent(DefinitionKind kind)
         {
             CodexAgentSettings settings = GetCodexAgent(kind);
             ApplyCodexModelAndEffort(GetFile(kind), settings.CodexModel, settings.CodexReasoningEffort);
+        }
+
+        private void ApplyCodexEnabled(
+            DefinitionKind kind,
+            bool enabled,
+            bool loadedEnabled,
+            bool explicitlyEdited)
+        {
+            if (enabled != loadedEnabled || explicitlyEdited || IsCodexEnabledInvalid(kind))
+            {
+                SetCodexEnabled(GetFile(kind), enabled);
+            }
         }
 
         private static void ApplyCodexModelAndEffort(FrontMatterFile file, string codexModel, string codexReasoningEffort)
@@ -1294,14 +1457,14 @@ namespace CodexBridgeConsole
             }
         }
 
-        // トグルに出す 3 定義の集約値。すべてが有効なときだけ有効とする。
+        // トグルに出す集約値。すべてが有効なときだけ有効とする。
         // 一部だけ無効の状態を有効と読むと、別の項目を保存したときに無効側が有効へ戻る。
         // 読めなかった定義は判断材料にしない(有効として数える)。
-        private bool ReadAggregatedCodexEnabled()
+        private bool ReadAggregatedCodexEnabled(DefinitionKind[] kinds)
         {
-            for (int i = 0; i < GptDefinitionKinds.Length; i++)
+            for (int i = 0; i < kinds.Length; i++)
             {
-                if (ReadFileCodexEnabled(GptDefinitionKinds[i]) == false)
+                if (ReadFileCodexEnabled(kinds[i]) == false)
                 {
                     return false;
                 }
@@ -1316,9 +1479,9 @@ namespace CodexBridgeConsole
             bool anyEnabled = false;
             bool anyDisabled = false;
             var invalidCodexEnabled = new List<string>();
-            for (int i = 0; i < GptDefinitionKinds.Length; i++)
+            for (int i = 0; i < SubagentCodexEnabledKinds.Length; i++)
             {
-                DefinitionKind kind = GptDefinitionKinds[i];
+                DefinitionKind kind = SubagentCodexEnabledKinds[i];
                 FrontMatterFile file;
                 if (!_files.TryGetValue(GetRelativePath(kind), out file))
                 {
@@ -1342,6 +1505,16 @@ namespace CodexBridgeConsole
 
             CodexEnabledMismatch = anyEnabled && anyDisabled;
             CodexEnabledInvalidFiles = ReadOnly(invalidCodexEnabled);
+
+            var invalidReviewCodexEnabled = new List<string>();
+            FrontMatterFile reviewFile;
+            if (_files.TryGetValue(GetRelativePath(DefinitionKind.CodexReview), out reviewFile)
+                && ReadCodexEnabledValue(reviewFile) == null)
+            {
+                invalidReviewCodexEnabled.Add(GetRelativePath(DefinitionKind.CodexReview));
+            }
+
+            CodexReviewEnabledInvalidFiles = ReadOnly(invalidReviewCodexEnabled);
         }
 
         // 保存で codex_home を揃えた場合に、警告の表示を残さないため読み直す。
@@ -1474,9 +1647,12 @@ namespace CodexBridgeConsole
         private bool IsCodexEnabledInvalid(DefinitionKind kind)
         {
             string relativePath = GetRelativePath(kind);
-            for (int i = 0; i < CodexEnabledInvalidFiles.Count; i++)
+            IReadOnlyList<string> invalidFiles = kind == DefinitionKind.CodexReview
+                ? CodexReviewEnabledInvalidFiles
+                : CodexEnabledInvalidFiles;
+            for (int i = 0; i < invalidFiles.Count; i++)
             {
-                if (string.Equals(CodexEnabledInvalidFiles[i], relativePath, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(invalidFiles[i], relativePath, StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -1586,7 +1762,10 @@ namespace CodexBridgeConsole
             return null;
         }
 
-        private void SaveLoadedValues()
+        private void SaveLoadedValues(
+            bool subagentDefinitionsComplete = true,
+            bool reviewDefinitionsComplete = true,
+            bool codexReviewDefinitionComplete = true)
         {
             _loadedImplHard = ImplHard.Clone();
             _loadedImplStandard = ImplStandard.Clone();
@@ -1598,9 +1777,25 @@ namespace CodexBridgeConsole
                 _loadedCodexAgents[kind] = GetCodexAgent(kind).Clone();
             }
 
-            _loadedCodexEnabled = CodexEnabled;
+            if (subagentDefinitionsComplete)
+            {
+                _loadedCodexEnabledForSubagents = CodexEnabled;
+                _codexEnabledSubagentDefinitionsExplicit = false;
+            }
+
+            if (reviewDefinitionsComplete)
+            {
+                _loadedCodexEnabledForCodexSubagent = CodexEnabled;
+                _codexEnabledCodexSubagentExplicit = false;
+            }
+
+            if (codexReviewDefinitionComplete)
+            {
+                _loadedCodexReviewEnabled = CodexReviewEnabled;
+                CodexReviewEnabledExplicit = false;
+            }
+
             _loadedCodexHome = CodexHome;
-            CodexEnabledExplicit = false;
             _saveInterrupted = false;
         }
 

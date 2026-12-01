@@ -9,7 +9,8 @@ bridge が扱う定義(`impl-hard`、`impl-standard`、`impl-light` の窓口と
 
 設定コンソールは、次の設定を GUI から行えるようにする。
 
-- GPT 系サブエージェント経路(`impl-hard`、`impl-standard`、`impl-light` が Codex へ委譲する経路)の有効と無効を切り替える。
+- GPT 系サブエージェント経路(`impl-hard`、`impl-standard`、`impl-light`、`codex-subagent`)の有効と無効を切り替える。
+- `codex-review` の GPT 側レビュー経路の有効と無効を切り替える。
 - hard、standard、light の各区分の窓口(Codex へ転送するだけの定義)のモデルと effort をプルダウンで選ぶ。
 - hard、standard、light の各区分で Claude 側で実装するときのモデルと effort をプルダウンで選ぶ。
 - hard、standard、light の各区分で使う GPT 側のモデルと effort をプルダウンで選ぶ。GPT モデルの選択肢には「(未設定)」を含み、選ぶとその区分は GPT 側を使わない。
@@ -20,8 +21,10 @@ bridge が扱う定義(`impl-hard`、`impl-standard`、`impl-light` の窓口と
 **サブエージェントタブ**は `impl-hard`、`impl-standard`、`impl-light` を、**レビューと実装補助タブ**は `codex-review` と `codex-subagent` を扱う。
 `review-claude` も同じ画面に表示するが、選択欄と保存可否は GPT 側 2 定義から独立している。
 タブを分けるのは、2 群の定義で「GPT 側を使わない」状態の意味が違うためである。
-前者 3 区分は GPT 側が使えなければ窓口が Claude 側の実装用の定義への再委譲を報告するが、後者 2 定義は明示的に Codex へ依頼する定義であり、Claude 側へ回らずに失敗する。
-同じ表に並べると、前者向けの「(未設定)」や有効無効の切替が後者にも効くように見える。
+前者 3 区分は GPT 側が使えなければ窓口が Claude 側の実装用定義への再委譲を報告し、後者 2 定義を直接呼び出した場合は Claude 側へ回らずに終了コード 3 で止まる。
+ai-cross-review は `--describe` の理由が `codex-disabled` または `model-unset` なら Claude の客観サブエージェントによる代替へ進む。
+サブエージェント用の切り替えは 4 定義を対象にし、レビュー用の切り替えは `codex-review` だけを対象にする。
+同じ表に並べると、サブエージェント向けの「(未設定)」や切り替えが `codex-review` にも効くように見える。
 
 設定コンソールは Codex も Claude Code も起動しない。
 Claude Code と `tools/codex-agent.sh` がセッション開始時や呼び出し時に読む定義ファイルのフロントマターだけを書き換える設定エディタである。
@@ -49,11 +52,11 @@ Windows 10 1903 以降と Windows 11 には 4.8 が同梱されているため�
 
 | タブ | 区分 | 窓口(`agents/<name>.md`) | Claude 側の実装用(`agents/<name>-claude.md`) | GPT 側(`gpt-agents/<name>.md`) |
 |---|---|---|---|---|
-| サブエージェント | hard(`impl-hard`) | `model`、`effort` | `model`、`effort` | `codex_home`、`codex_enabled`、`codex_model`、`codex_reasoning_effort` |
+| サブエージェント | hard(`impl-hard`) | `model`、`effort` | `model`、`effort` | `codex_home`、サブエージェント用 `codex_enabled`、`codex_model`、`codex_reasoning_effort` |
 | サブエージェント | standard(`impl-standard`) | 同上 | 同上 | 同上 |
 | サブエージェント | light(`impl-light`) | 同上 | 同上 | 同上 |
-| レビューと実装補助 | レビュー(`codex-review`) | 書き換えない | 定義が無い | `codex_model`、`codex_reasoning_effort` |
-| レビューと実装補助 | 実装補助(`codex-subagent`) | 書き換えない | 定義が無い | 同上 |
+| レビューと実装補助 | レビュー(`codex-review`) | 書き換えない | 定義が無い | レビュー用 `codex_enabled`、`codex_model`、`codex_reasoning_effort` |
+| レビューと実装補助 | 実装補助(`codex-subagent`) | 書き換えない | 定義が無い | サブエージェント用 `codex_enabled`、`codex_model`、`codex_reasoning_effort` |
 | レビューと実装補助 | Claude レビュー(`review-claude`) | `model`、`effort` | 同左 | 定義が無い |
 
 レビューと実装補助タブの「窓口」の列は、`agents/codex-review.md` と `agents/codex-subagent.md` を指す。
@@ -74,13 +77,14 @@ Claude モデルと effort の選択欄は、既存の Claude 側と同じ `Sele
 タブ単位の欠落や読み込み失敗の集計から外し、ファイルが利用可能なときは GPT 側 2 定義の状態にかかわらず保存する。
 GPT 側 2 定義のタブ単位の保存可否は既存の規則を使う。
 
-`codex-review` と `codex-subagent` では、GPT 側の `codex_model` と `codex_reasoning_effort` だけを書き換える。
+`codex-review` と `codex-subagent` では、GPT 側の `codex_enabled`、`codex_model`、`codex_reasoning_effort` を書き換える。
+2 つの `codex_enabled` は別々の切り替えで編集し、互いの定義へ書き込まない。
 他の項目を対象から外す理由は次のとおりである。
 
 - **Claude 側の `model` と `effort`**：この 2 定義の Claude 側は、依頼文を `tools/codex-agent.sh` へ転送するだけの薄い包みである。転送だけの定義でモデルや effort を選ばせても結果は変わらないため、`model` と `effort` は読み込みも表示もしない。
 - **`codex_home`**：[CLAUDE.md](../CLAUDE.md) の「認証ホームの配置」が、`codex-review` は `~/.codex`、`codex-subagent` は `~/.codex-subagent` と定めている。画面から変えられると「用途固定の原則」に反するため、`codex_sandbox` と同じく表示だけにする。サブエージェントタブの `codex_home` の選択は、この 2 定義には及ばない。
-- **`codex_enabled`**：この 2 定義は明示的に Codex へ依頼する定義であり、Claude 側が代行すると依頼の意味が変わる。サブエージェントタブのトグルはこの 2 定義に書かず、`tools/codex-agent.sh` がこの 2 定義で `codex_enabled` を読む挙動も変えない。
-- **「(未設定)」**：`codex_model` が空だとスクリプトは終了コード 3 で止まり、この 2 定義はフォールバックしないので依頼がそのまま失敗する。GPT モデルの選択肢に「(未設定)」を置かず、保存前の検証で空を拒む。
+- **`codex_enabled`**：`codex-review` と `codex-subagent` は明示的に Codex へ依頼する定義である。無効時は Claude が黙って代行せず、`tools/codex-agent.sh` が終了コード 3 で止まり、代替はメインセッションが選ぶ。ai-cross-review は `--describe` の理由が `codex-disabled` または `model-unset` の場合に限り Claude の客観サブエージェントへ代替する。
+- **「(未設定)」**：`codex_model` が空だとスクリプトは終了コード 3 で止まる。この 2 定義を直接呼び出した場合はフォールバックせず、依頼がそのまま失敗する。GPT モデルの選択肢に「(未設定)」を置かず、保存前の検証で空を拒む。
 
 ### 窓口の `model` と `effort`
 
@@ -100,18 +104,24 @@ Claude 側の実装用(`agents/impl-*-claude.md`)の値は、窓口が再委譲�
 
 ### GPT 経路の有効と無効
 
-現在の `tools/codex-agent.sh` には無効化の概念がない。
-`impl-hard`、`impl-light`、`impl-standard` が Claude 側へ回るのは、スクリプトが終了コード 3(GPT 側が未導入)で止まったときだけである。
-GPT 側定義を別名に退避すれば疑似的に無効化できるが、設定コンソールが途中で異常終了すると定義が退避されたまま残る。
-そこで、GPT 側定義のフロントマターにキーを 1 つ足し、スクリプトがそれを解釈する。
+`tools/codex-agent.sh` は GPT 側の全定義で `codex_enabled` を読む。
+`false` の定義は Codex を起動せず終了コード 3 で止まり、値が不正なら終了コード 2 で止まる。
 
-- **codex_enabled**：`true` または `false`。省略時は `true`。`false` のときスクリプトは Codex を起動せず、終了コード 3 で止まる。
+設定コンソールには、対象定義の異なる 2 つの切り替えがある。
 
-終了コード 3 の意味を「GPT 側が未導入、無効化、または未設定である」に広げる。
-未設定とは、GPT 側定義の `codex_model` が無いか空であることを指す。
-`codex_model` の未設定は区分ごとに GPT 経路の有無を切り替える手段であり、`codex_enabled`(3 定義をまとめて止める切替)とは役割が異なる。
-終了コード 3 を受けた `impl-hard`、`impl-light`、`impl-standard` の窓口は、Claude 側の実装用の定義への再委譲を報告して止まる。
-設定コンソールのトグルは、`impl-hard`、`impl-light`、`impl-standard` の GPT 側定義に同じ値を書く。
+- **サブエージェント用**：`impl-hard`、`impl-standard`、`impl-light`、`codex-subagent` の 4 定義をまとめて切り替える。
+- **レビュー用**：`codex-review` だけを切り替える。
+
+この 2 つは互いに独立し、片方の切り替えはもう片方の定義に書き込まない。
+片方のタブの定義が無いか読めない場合は、保存可能なタブに属する対象定義だけを書き換え、他方のタブの保存を止めない。
+`codex-review` と `codex-subagent` を直接呼び出した場合は、無効状態でも Claude 側へ回らず終了コード 3 で止まる。
+ai-cross-review は `--describe` の理由が `codex-disabled` または `model-unset` なら Claude の客観サブエージェントへ代替し、`definition-not-found` の場合だけ `codex` を直接起動する。
+`codex-not-found` はエラーとして扱う。
+無効時に別アカウントへ切り替える処理はない。
+
+`impl-hard`、`impl-light`、`impl-standard` の窓口は、終了コード 3 を受けると Claude 側の実装用定義への再委譲を報告して止まる。
+GPT 側定義の `codex_model` が無いか空の場合も終了コード 3 で止まり、区分ごとに GPT 経路の有無を切り替える。
+これは 4 定義または 1 定義をまとめて切り替える `codex_enabled` とは役割が異なる。
 
 `codex_enabled` の値は `true` と `false` だけを受け付ける。
 それ以外の値はスクリプトが終了コード 2(定義の不備)で止める。
@@ -150,7 +160,7 @@ GPT 側定義を別名に退避すれば疑似的に無効化できるが、設�
 │ 対象: C:\Users\<user>\.claude                                    [再読込]  │
 │ ┌ サブエージェント ┐┌ レビューと実装補助 ┐                                 │
 │ │                                                                        │ │
-│ │ [x] GPT 系サブエージェント経路を有効にする (impl-hard / impl-standard / impl-light) │
+│ │ [x] GPT 系サブエージェント経路を有効にする (impl-hard / impl-standard / impl-light / codex-subagent) │
 │ │                                                                        │ │
 │ │           窓口                                                                   │ │
 │ │ 区分      Claude モデル  effort Claude モデル  Claude effort  GPT モデル  GPT effort │ │
@@ -171,6 +181,8 @@ GPT 側定義を別名に退避すれば疑似的に無効化できるが、設�
 ```text
 │ ┌ サブエージェント ┐┌ レビューと実装補助 ┐                                 │
 │ │                                                                        │ │
+│ │ [x] GPT 側のレビュー (codex-review) を有効にする                        │ │
+│ │                                                                        │ │
 │ │ 定義            GPT モデル        effort     codex_home         codex_sandbox │
 │ │ codex-review    [gpt-6.1-sol   v] [medium v] ~/.codex           read-only     │
 │ │ codex-subagent  [gpt-6.1-sol   v] [medium v] ~/.codex-subagent  workspace-write │
@@ -185,12 +197,12 @@ GPT 側定義を別名に退避すれば疑似的に無効化できるが、設�
 
 - **対象**：`%USERPROFILE%\.claude` を固定で表示する。定義ファイルが無いときの扱いはタブごとに分ける(「タブごとの保存可否」を参照)。
 - **表の見出し**：見出しは列の中身より長くしない。見出しが長いと列が広がり、画面が横に伸びるためである。窓口の列は「窓口」と項目名の 2 行にし、マウスを重ねるとヘルプのカーソルに変えて、窓口の役割を示すツールチップを出す。窓口は依頼文を Codex へ転送するだけの定義で、見出しだけでは何に使う値かが伝わらないためである。説明があることに気付けるよう、見出しのセルの右下に情報アイコンを描く。見出しの文字に記号を足すと、見出しの意味が変わって読めるため、文字には含めない。
-- **トグル**：チェックを外すと GPT モデルと effort の列を無効表示(灰色)にする。hard を含む 3 行すべてが対象である。値は保持し、再びチェックを入れると元に戻る。窓口と Claude 側の実装用の列には効かない。レビューと実装補助タブにも効かない。
+- **トグル**：サブエージェント用のチェックを外すと、hard を含む 3 行と `codex-subagent` 行の GPT モデルと effort を無効表示(灰色)にする。レビュー用のチェックを外すと、`codex-review` 行の GPT モデルと effort を無効表示にする。値は保持し、再びチェックを入れると元に戻る。窓口と Claude 側の実装用の列には効かない。
 - **プルダウン**：モデルと effort は入力可のコンボボックス(`DropDownStyle = DropDown`)にする。選択肢に無いモデル名を将来使えるようにするためである。一覧はスクロールさせずに全件を並べる(上限 20 件)。スクロールすると、選択中の値より上の候補が隠れて選択肢に無いように見えるためである。サブエージェントタブの GPT モデルの選択肢には、`choices.json` や `codex debug models` の内容によらず先頭に固定の「(未設定)」を加える。選ぶとその区分は `codex_model` を空にし、その行の GPT effort を無効にする。レビューと実装補助タブの GPT モデルには「(未設定)」を加えない。認証ホームだけは選ぶだけにする(「認証ホームの切り替え」を参照)。
 - **サブエージェントタブの状態行**：`impl-light` の GPT 側定義から `codex_home` と `codex_sandbox` を読む。`codex_home` は選べるコンボボックス(`DropDownStyle = DropDownList`)にし、`codex_sandbox` は文字列で表示する。`codex --version` と `codex debug models` は、選択中の認証ホームを `CODEX_HOME` に渡して実行する。ホームを切り替えると引き直し、引いた結果はホームごとに持っておく。取得の間は「確認中...」と「取得中...」を表示し、結果が返った時点でそのホームがまだ選ばれているときだけ画面へ反映する。`codex` が無ければ「見つからない」と表示する。`GPT モデル一覧` は、GPT 側のモデルと effort の選択肢が `codex debug models` の目録と既定値のどちらから来ているかを表示する。ログイン状態(`codex login status`)は表示しない。
 - **レビューと実装補助タブの状態行**：各定義の GPT 側定義から読んだ `codex_home` と `codex_sandbox` を、その行に文字列で表示する。`codex --version` と `codex debug models` は、2 定義の `codex_home` それぞれについて起動時に引き、結果はサブエージェントタブと同じホーム別の控えに入れる。2 定義の `codex_home` が同じなら 1 回だけ引く。各行の GPT モデルと effort の選択肢は、その行の `codex_home` で引いた目録から作る。目録が引けなければ既定値を使う。状態行は 2 つのホームの結果を並べて表示し、同じホームは 1 つにまとめる。長い表示は省略せず折り返し、必要な高さを確保する。
 - **タブごとの保存可否**：サブエージェントタブは窓口の定義 3 件、Claude 側の実装用の定義 3 件、GPT 側の定義 3 件、レビューと実装補助タブは GPT 側の定義 2 件を対象にする。各タブの対象ファイルが 1 つでも無いか読めなければ、そのタブの対象欄を無効にする。ファイルが無い場合は `docs/setup.md` の配置手順と見つからないファイル名を示し、読めない場合は該当するファイル名を示す。`review-claude` は独立して可否を判定し、定義が無いか読めなければ選択欄だけを無効にする。各欄の対象ファイルが利用可能なら、他の欄の欠落にかかわらず単独で保存できる。
-- **保存**：対象ファイルが利用可能な欄に未保存の変更か修復待ちがあるときだけボタンを押せる。修復待ちとは、`codex_enabled` の不正値と、選択中の値で揃えられる `codex_home` の食い違いである(どちらもサブエージェントタブだけにある)。保存前に入力値を検証し、変更のある対象ファイルだけを書き換える。レビューと実装補助タブの `codex-review` と `codex-subagent` は `codex_model` が空だと検証エラーになる。状態行は保存状態を示し、検証エラーと保存失敗は赤色で示す。変更項目の列挙と検証エラーには、どの定義の項目かが分かるよう定義名を添える。照合に失敗した場合は保存せず、入力を保持する再読込を促すダイアログを出す。
+- **保存**：対象ファイルが利用可能な欄に未保存の変更か修復待ちがあるときだけボタンを押せる。修復待ちとは、5 定義の `codex_enabled` の不正値と、選択中の値で揃えられるサブエージェントタブの `codex_home` の食い違いである。サブエージェント用の切り替えは、各タブが保存可能なときにそのタブの対象定義だけを書き、片方の欠落でもう片方の保存を止めない。保存前に入力値を検証し、変更のある対象ファイルだけを書き換える。レビューと実装補助タブの `codex-review` と `codex-subagent` は `codex_model` が空だと検証エラーになる。状態行は保存状態を示し、検証エラーと保存失敗は赤色で示す。変更項目の列挙と検証エラーには、どの定義の項目かが分かるよう定義名を添える。照合に失敗した場合は保存せず、入力を保持する再読込を促すダイアログを出す。
 - **再読込**：両タブの対象ファイルをすべて読み直す。未保存の変更があるときは変更項目を列挙し、「はい」で編集した項目だけ入力中の値を残して読み直し(外部でも変わっていた項目は入力中の値を優先して知らせる)、「いいえ」で入力を捨てて読み直し、「キャンセル」で何もしない。既定ボタンは「キャンセル」とする。未保存の変更がないときは確認ダイアログを出さずに読み直す。
 - **閉じる**：未保存の変更があるときは変更項目を列挙した確認ダイアログを出し、保存して閉じるか、変更を破棄して閉じるか、キャンセルするかを選ぶ。
 
@@ -256,7 +268,7 @@ Claude 側のモデルには相当する取得手段が無い。Claude Code に�
 - 値を書くときは常に二重引用符で囲む(`model: "claude-opus-5-5"`、`codex_enabled: "false"`)。引用符が無いと YAML は `true` や `123` を文字列以外として読み、文字列を期待する定義が壊れるためである。`tools/codex-agent.sh` の `fm_get` は外側の引用符を外して読むため、スクリプト側に変更は要らない。
 - 値に含まれる `\` は `\\` に、`"` は `\"` にエスケープする。`fm_get` は引用符を外すだけでエスケープを戻さないため、この 2 文字を含む値を書くとスクリプトと読みがずれる。設定コンソールは値に使える文字を英数字と `.`、`_`、`-`、`/` に限っており、この 2 文字は入力できない。
 - 読み込んだ値と書き込む値が等しい行には書かない。等しさは引用符を外した後の値で判定する。そのため、値を変えていない行は引用符の付かない元の形のまま残る。
-- キーがフロントマターに無ければ、閉じの `---` の直前に `<キー>: <値>` の行を追加する。`codex_enabled` は既存の定義に無いため、この経路で追加される。
+- キーがフロントマターに無ければ、閉じの `---` の直前に `<キー>: <値>` の行を追加する。ただし `codex_enabled` は、無効値の保存時だけ追加し、有効値では省略時の既定値を保つため追加しない。
 - `codex_model` を「(未設定)」にして保存するとき、キーが元から無い定義にはキーを追加しない。キーが元からある定義には `codex_model: ""` を書く。既存の定義ファイルを不必要に書き換えないためである。
 - 本文(閉じの `---` より後ろ)には触れない。
 - 改行コード(LF または CRLF)と BOM の有無は、読み込んだファイルのものを保つ。
@@ -450,6 +462,6 @@ bash tools/codex-agent.sh impl-light --effort low <<< "Reply with exactly: PONG-
 - 保存した GPT 側定義は次に `codex-agent.sh` を呼んだときから効き、Claude 側定義はそのディレクトリがセッション開始時から在れば数秒で次の委譲に反映される。再起動が要る条件は [setup.md](setup.md) の共通手順 6 にある。起動済みのサブエージェントには影響しない。
 - 保存時の外部変更の検出には、ごく短い競合の余地が残る。照合を終えてから `File.Replace` で置き換えるまでの間に別のプロセスがそのファイルを保存すると、その変更を検出できない。照合から置換までを排他制御で囲むと、一時ファイルを経由した原子的な置き換えと両立しない。単一の利用者が手元の定義ファイルを編集するこの用途では、この競合を許容する。
 - 利用者側の定義だけを編集する。Claude 側は同名のプロジェクト定義が優先される。GPT 側の設定値は、プロジェクト定義に `codex_model` または `codex_reasoning_effort` がある場合に、そのキーだけプロジェクト側が優先される。認証ホームや GPT 側の有効化は利用者側の値を使う。読み込み規則は [gpt-agents.md](gpt-agents.md) の「定義ファイルの二層」を参照。
-- `codex_enabled: false` は `impl-hard`、`impl-light`、`impl-standard` の窓口に Claude 側の実装用の定義への再委譲を報告させるだけであり、`codex-review` と `codex-subagent` には影響しない。これらは明示的に Codex へ依頼する定義であり、Claude 側が代行すると依頼の意味が変わるためである。
+- `codex_enabled: false` は `impl-hard`、`impl-light`、`impl-standard` の窓口に Claude 側の実装用定義への再委譲を報告させる。`codex-review` と `codex-subagent` の直接呼び出しは Claude が代行せず終了コード 3 で止まり、代替はメインセッションが選ぶ。ai-cross-review は `codex-disabled` または `model-unset` のときに Claude の客観サブエージェントへ代替する。どの経路も別アカウントへ切り替えない。
 - レビューと実装補助タブは、利用先プロジェクトの `.claude/gpt-agents/` に同名の定義があればそちらに負ける。ai-cross-review も同じ探索順で定義を読むため、この場合は設定コンソールの値がクロスレビューにも効かない。
 - レビューと実装補助タブは `codex_home` を書き換えないため、認証ホームの割り当てを変えるには定義ファイルを手で直す。手順は [gpt-agents.md](gpt-agents.md) の「認証ホームの割り当て」にある。
