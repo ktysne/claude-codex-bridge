@@ -1574,15 +1574,11 @@ t_describe_definition_contracts() {
 
     expected_home="$(node -e '
       const fs = require("fs");
-      const value = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).expected.codex_home;
+      const value = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).expected.home_relative;
       process.stdout.write(value === null ? "__NULL__" : value);
     ' "$fixture" 2>"$root/node.err")"
     if [ "$expected_home" != "__NULL__" ]; then
-      case "$expected_home" in
-        "~") expected_home="$root/home" ;;
-        "~/"*) expected_home="$root/home/${expected_home#\~/}" ;;
-      esac
-      expected_home="$(norm_path "$expected_home")"
+      expected_home="$(norm_path "$root/home/$expected_home")"
     fi
     actual_home="$(node -e '
       const fs = require("fs");
