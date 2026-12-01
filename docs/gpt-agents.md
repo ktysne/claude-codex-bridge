@@ -234,7 +234,7 @@ GPT 側の役割文(`.claude/gpt-agents/` の `impl-hard`、`impl-light`、`impl
 定義ファイルは 2 つのディレクトリに分かれる。
 
 - **`.claude/agents/<name>.md`**：Claude Code が読むサブエージェント定義。Claude 側のモデル、Bash による呼び出し方、実行失敗時の扱いを持つ。
-- **`.claude/gpt-agents/<name>.md`**：`tools/codex-agent.sh` だけが読む GPT 側の定義。利用者側の定義が Codex のモデル、effort、認証ホーム、サンドボックス、および Codex へ渡す役割文を持つ。プロジェクト側はモデル、effort、役割文だけを変える差分として扱う。
+- **`.claude/gpt-agents/<name>.md`**：`tools/codex-agent.sh` と連携ツールが読む GPT 側の定義。利用者側の定義が Codex のモデル、effort、認証ホーム、サンドボックス、および Codex へ渡す役割文を持つ。プロジェクト側はモデル、effort、役割文だけを変える差分として扱う。
 
 GPT 側のフロントマターに書くキーは、このスクリプトのために定めた独自のものである。
 Claude Code はこれらを解釈しないし、`.claude/gpt-agents/` をサブエージェント定義として読むこともない。
@@ -259,6 +259,10 @@ GPT 側の定義は、利用者側の `~/.claude/gpt-agents/<name>.md` を基準
 一致しないキーがある場合や、プロジェクト側のフロントマターが読めない場合は、終了コード 2 で止まる。
 プロジェクト側に変えさせないのは、信頼していないリポジトリを開いただけで認証ホームや権限が変わらないようにするためである。
 `codex_home` が指すディレクトリの `config.toml` の `mcp_servers` は、ログインしていないホームでもサンドボックスの外で起動される。
+
+agent-cockpit と agent-limit-checker は、ユーザー側の GPT 側定義から `codex_home`、`codex_enabled`、`codex_model` を読み取る。
+プロジェクト側の定義による上書きは、連携ツールの表示に反映されない。
+読み方の正本と期待値は [contracts/gpt-agent-definitions/](../contracts/gpt-agent-definitions/) にある。
 
 プロジェクト側の差分を探す場所は、スクリプトを起動したカレントディレクトリを基準にする。
 `-C` で別のディレクトリを作業ディレクトリに指定しても、読む定義は切り替わらない。
@@ -660,6 +664,8 @@ GPT 側定義は `script:codex-agent.sh` を必要とする。
 
 起動時の文脈に agent-cockpit の経路 Claude の指定があれば、窓口は Codex を呼び出す前に再委譲を報告する。
 呼び出しが agent-cockpit に拒否された場合も、同じ報告形式を使う。
+agent-cockpit が経路 Codex を指定していても、GPT 側定義の `codex_enabled: false` または `codex_model` の未設定が優先され、ラッパーは終了コード 3 で停止する。
+このとき窓口は終了コード 3 の理由を添えて再委譲を報告する。
 
 この形の報告は、`codex-agent: agent=` の監査行を含まなくても有効な報告として受け取る。
 

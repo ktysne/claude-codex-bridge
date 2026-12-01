@@ -27,6 +27,7 @@ claude-codex-bridge は単独で使える。次のツールを導入済みなら
 |---|---|---|
 | [ai-cross-review](https://github.com/ktysne/ai-cross-review) | Claude と Codex に、git の差分で交互にコードレビューさせる CLI | `npm run review:codex` が、bridge の `codex-review`(`--fix` 付きなら `codex-subagent`)の定義で Codex を起動する。差分のレビューでも、モデル、effort、認証ホームが bridge の定義にそろう。 |
 | [agent-cockpit](https://github.com/ktysne/agent-cockpit)([紹介ページ](https://ktysne.info/agent-cockpit/)) | Claude Code と Codex のセッションの状態を 1 画面にまとめるローカルのダッシュボード | サブエージェントの行に、経路と Codex のモデルが表示される。ダッシュボードの「経路の設定」で、次に起動するサブエージェントを Codex と Claude のどちらで動かすかを切り替えられる。 |
+| [agent-limit-checker](https://github.com/ktysne/agent-limit-checker) | Claude Code と Codex の利用上限を表示するトレイ常駐アプリ | 設定の「表示するアカウント」に、bridge がそのホームをどの用途で使い、GPT 側を止めているかを表示する。 |
 
 ## 導入
 

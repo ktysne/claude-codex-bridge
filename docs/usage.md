@@ -106,5 +106,12 @@ ai-cross-review は `~/.claude/tools/codex-agent.sh` を見つけると、レビ
 
 agent-cockpit のダッシュボードは、サブエージェントの行に Codex のモデルと経路を表示する。
 「経路の設定」で Claude を選ぶと、次に起動する窓口は Codex を呼べずに `impl-*-claude` への再委譲を報告する。Codex を選ぶと、窓口に Codex で行う指定が伝えられる。
+設定の「アカウント」には、bridge が各認証ホームをどの用途で使い、定義で GPT 側を止めているかが出る。Claude と Codex の片方しか使えない段は「経路の設定」に出ず、使える側で動く。
 経路ごとの動きと確認は [setup.md](setup.md) の「連携: + agent-cockpit」にある。
 画面での操作は、agent-cockpit のマニュアルの[経路の設定](https://ktysne.info/agent-cockpit/manual/routing.html)と[経路の札](https://ktysne.info/agent-cockpit/manual/work.html#work-agent-route)にある。
+
+### agent-limit-checker
+
+[agent-limit-checker](https://github.com/ktysne/agent-limit-checker) は Claude Code と Codex の利用上限を表示するトレイ常駐アプリである。
+設定の「表示するアカウント」に、bridge が各認証ホームをどの用途で使い、定義で GPT 側を止めているかを表示する。
+表示するだけで、bridge の無効化に合わせて表示するアカウントを切り替えることはしない。
