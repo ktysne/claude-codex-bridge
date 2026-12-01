@@ -485,6 +485,8 @@ bridge 側で追加する設定は無い。agent-cockpit とは次の形でつ�
 - agent-cockpit は、`tools/codex-agent.sh` があることで、bridge が導入済みだと判断する。探す先は、Claude のホーム(`CLAUDE_CONFIG_DIR` が設定されていればその値)と `~/.claude` の両方である。bridge は `~/.claude` に固定で置くので、`CLAUDE_CONFIG_DIR` を `~/.claude` 以外に設定していても検出される。
 - agent-cockpit は、サブエージェントの Bash に出る `codex-agent.sh <定義名>` と、ラッパーが出す `codex-agent: agent=` の監査行から、Codex のモデル、effort、認証ホームを読んで表示する。
 - ダッシュボードの「経路の設定」は、次に起動するサブエージェントに効く。稼働中のサブエージェントは切り替わらない。
+- agent-cockpit は、ユーザー側の GPT 側定義から `codex_home`、`codex_enabled`、`codex_model` を読み、設定の「アカウント」に、bridge が各認証ホームをどの用途で使い、定義で GPT 側を止めているかを表示する。
+- 「経路の設定」の段は、その段で Claude と Codex の両方を使えるときだけ出る。段の定義が使う認証ホームを agent-cockpit の「アカウント」でオフにすると、段は出なくなり、その段の経路は Claude に固定される。定義でその段の GPT 側をすべて止めているときも段は出ず、ラッパーが終了コード 3 で止めて Claude 側へ回る。
 
 経路ごとの動きは次のとおりである。
 
@@ -495,13 +497,15 @@ bridge 側で追加する設定は無い。agent-cockpit とは次の形でつ�
 | Claude | 起動時の指定を見て `--new-prompt` を実行せずに `再委譲: impl-*-claude` を報告する。呼び出しを試みて拒否された場合も再委譲を報告する。メインセッションは、報告に添えられた指定の文か拒否の文言を `理由: 再委譲:` の後ろに置いて `impl-*-claude` へ委譲し直す | 拒否の文言を報告して止まり、メインセッションが `CLAUDE.md` の扱いで続ける |
 
 agent-cockpit の経路 Codex の指定は再委譲で起動した `impl-*-claude` にも渡るが、定義は依頼文の `委譲: Claude 側で実装` を優先して Claude 側で実装する。
+agent-cockpit が経路 Codex を指定していても、GPT 側定義の `codex_enabled: false` または `codex_model` の未設定が優先され、ラッパーは終了コード 3 で停止する。
+窓口はこの終了コード 3 を受けて再委譲を報告する。
 経路 Claude で `codex-review` が止まった場合は `review-claude` でレビューし、`codex-subagent` が止まった場合はメインセッションが自分で作業するか、実装依頼を `impl-*-claude` へ委譲する。
 実機では経路 Claude の窓口 `impl-light` のみを確認し、起動時の指定を見て `--new-prompt` を実行せず再委譲を報告したことを確かめた。
 ほかの組み合わせは実機で確認していない。
 
 ### 確認
 
-1. 新しいセッションを開き、ダッシュボードを再読み込みする。上部の「経路の設定」に、サブエージェントの段(既定、Codex、Claude)が出ればよい。出ないときは、`~/.claude/tools/codex-agent.sh` の配置を確かめる。
+1. 新しいセッションを開き、ダッシュボードを再読み込みする。上部の「経路の設定」に、サブエージェントの段(既定、Codex、Claude)が出ればよい。出ないときは、`~/.claude/tools/codex-agent.sh` の配置を確かめる。配置があるのに出ないときは、agent-cockpit の設定の「アカウント」でオフにしたホームが無いかと、設定コンソールで GPT 側を無効にしていないかを確かめる。
 2. 経路を「既定」のまま、パターンごとの確認と同じ依頼で `impl-light` を起動する。サブエージェントの行に、Codex のモデルの札が出ればよい。
 3. 経路を「Claude」にしてから、同じ依頼で `impl-light` を起動する。窓口が `再委譲: impl-light-claude` と、起動時の指定の文をそのまま報告すればよい。違う報告になったときは、定義と agent-cockpit の設定を確かめる。確かめ終わったら、経路を元の値に戻す。
 

@@ -79,8 +79,9 @@ npm run sync:cross-review:check  # ドリフトの検査
 
 | 連携先 | bridge 側の約束 |
 |---|---|
-| [ai-cross-review](https://github.com/ktysne/ai-cross-review) | `~/.claude/tools/codex-agent.sh` を `bash <スクリプト> <定義名> -C <作業ディレクトリ>` の形で、依頼文を標準入力で受けて起動できる。`codex exec` に `-c approval_policy=never` を渡す。定義 `codex-review` は `read-only`、`codex-subagent` は `workspace-write`。終了コード 3 は未導入、75 は GPT 側の事情で使えないことを表す |
-| [agent-cockpit](https://github.com/ktysne/agent-cockpit) | `~/.claude/tools/codex-agent.sh` の有無で導入を判断される。`codex-agent: agent=` の監査行、`run=` の行、`result=` の行と、`--wait` の状態の行の形が、ダッシュボードの表示に使われる。経路が Claude のときは、サブエージェントの `codex-agent.sh` の実行が agent-cockpit のフックに拒否される |
+| [ai-cross-review](https://github.com/ktysne/ai-cross-review) | `~/.claude/tools/codex-agent.sh` を `bash <スクリプト> <定義名> -C <作業ディレクトリ>` の形で、依頼文を標準入力で受けて起動できる。`codex exec` に `-c approval_policy=never` を渡す。定義 `codex-review` は `read-only`、`codex-subagent` は `workspace-write`。終了コード 3 は Codex コマンドまたは定義の未導入、GPT 側の無効化、モデルの未設定を表し、75 は GPT 側の事情で使えないことを表す |
+| [agent-cockpit](https://github.com/ktysne/agent-cockpit) | `~/.claude/tools/codex-agent.sh` の有無で導入を判断される。`codex-agent: agent=` の監査行、`run=` の行、`result=` の行と、`--wait` の状態の行の形が、ダッシュボードの表示に使われる。ユーザー側の GPT 側定義から `codex_home`、`codex_enabled`、`codex_model` を読み、その読み方の正本は [contracts/gpt-agent-definitions/](../contracts/gpt-agent-definitions/) にある。経路が Claude のときは、サブエージェントの `codex-agent.sh` の実行が agent-cockpit のフックに拒否される |
+| [agent-limit-checker](https://github.com/ktysne/agent-limit-checker) | Claude Code と Codex の利用上限を表示するトレイ常駐アプリ | ユーザー側の GPT 側定義から `codex_home`、`codex_enabled`、`codex_model` を読む |
 
 ## 文書を直すとき
 

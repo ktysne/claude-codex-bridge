@@ -336,7 +336,7 @@ home_def() {
 
 new_case_root() {
   root="$(mktemp -d "$TEST_TMP/case.XXXXXX")"
-  mkdir -p "$root/home/.codex-test" "$root/work/.claude/gpt-agents" "$root/bin" "$root/fake" "$root/tmp"
+  mkdir -p "$root/home/.codex-test" "$root/home/.codex-subagent" "$root/work/.claude/gpt-agents" "$root/bin" "$root/fake" "$root/tmp"
   write_fake_codex
   write_def "$(home_def)" "$DEFAULT_FM" "$DEFAULT_BODY"
   REQ='依頼の本文である。
@@ -1544,6 +1544,64 @@ t_describe_home_only() {
   expect_json_string workdir "$(norm_path "$root/work")"
   expect_out_no_match "役割文の1行目"
   expect_no_codex_call
+}
+
+t_describe_definition_contracts() {
+  local fixture case_name expected_status expected_reason expected_launch_exit expected_home actual_home
+  for fixture in "$repo_root"/contracts/gpt-agent-definitions/*.json; do
+    case_name="${fixture##*/}"
+    case_name="${case_name%.json}"
+    node -e '
+      const fs = require("fs");
+      const fixture = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      fs.writeFileSync(process.argv[2], fixture.definition, "utf8");
+    ' "$fixture" "$(home_def)" 2>"$root/node.err" || {
+      fail "$case_name: 検証データを読めない: $(cat "$root/node.err")"
+      continue
+    }
+    run_describe "$AGENT"
+    expect_rc 0
+    expected_status="$(node -e 'const fs=require("fs");process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).expected.status)' "$fixture")"
+    expected_reason="$(node -e 'const fs=require("fs");process.stdout.write(JSON.stringify(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).expected.reason))' "$fixture")"
+    case "$expected_status" in
+      ok) expected_launch_exit=null ;;
+      disabled) expected_launch_exit=3 ;;
+      invalid|unreadable) expected_launch_exit=2 ;;
+      *) fail "$case_name: 未知の期待 status: $expected_status"; continue ;;
+    esac
+    if [ "$expected_reason" = '"null"' ]; then expected_reason=null; else expected_reason="${expected_reason#\"}"; expected_reason="${expected_reason%\"}"; fi
+    expect_describe_json "$expected_status" "$expected_reason" "$expected_launch_exit"
+
+    expected_home="$(node -e '
+      const fs = require("fs");
+      const value = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).expected.home_relative;
+      process.stdout.write(value === null ? "__NULL__" : value);
+    ' "$fixture" 2>"$root/node.err")"
+    if [ "$expected_home" != "__NULL__" ]; then
+      expected_home="$(norm_path "$root/home/$expected_home")"
+    fi
+    actual_home="$(node -e '
+      const fs = require("fs");
+      const value = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).codex_home;
+      process.stdout.write(value === null ? "__NULL__" : value);
+    ' "$root/out" 2>"$root/node.err")"
+    if [ "$actual_home" != "__NULL__" ]; then
+      actual_home="$(norm_path "$actual_home")"
+    fi
+    node -e '
+      const fs = require("fs");
+      const [outputPath, fixturePath, caseName, actualHome, expectedHome] = process.argv.slice(1);
+      const actual = JSON.parse(fs.readFileSync(outputPath, "utf8"));
+      const expected = JSON.parse(fs.readFileSync(fixturePath, "utf8")).expected;
+      const errors = [];
+      if (actual.status !== expected.status) errors.push(`status: expected ${expected.status}, got ${actual.status}`);
+      if (actual.reason !== expected.reason) errors.push(`reason: expected ${expected.reason}, got ${actual.reason}`);
+      if (actualHome !== expectedHome) errors.push(`codex_home: expected ${expectedHome}, got ${actualHome}`);
+      if (errors.length) throw new Error(`${caseName}: ${errors.join("; ")}`);
+    ' "$root/out" "$fixture" "$case_name" "$actual_home" "$expected_home" 2>"$root/node.err" || {
+      fail "契約ケースと --describe が一致しない: $(cat "$root/node.err")"
+    }
+  done
 }
 
 t_describe_project_overrides() {
@@ -3909,6 +3967,7 @@ run_case "--check-copies: 併用引数を拒否し JSON を出さない" t_check
 run_case "--check-copies: 標準入力とファイルに副作用を起こさない" t_check_copies_has_no_side_effects
 run_case "--check-copies: HEAD と対象ファイルの dirty を返す" t_check_copies_head_and_dirty
 run_case "--describe: ホーム定義だけの実効値を JSON で返す" t_describe_home_only
+run_case "--describe: 契約データ全件の status、reason、codex_home が一致する" t_describe_definition_contracts
 run_case "--describe: プロジェクト側の model と effort を適用する" t_describe_project_overrides
 run_case "--describe: 禁止されたプロジェクト側の変更は invalid で返す" t_describe_project_override_rejected
 run_case "--describe: codex_enabled false は disabled で返す" t_describe_disabled
