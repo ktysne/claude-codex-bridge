@@ -304,7 +304,7 @@ JSON は次の形で、4 つの配列をすべて指定する。
     { "model": "claude-opus-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"] },
     { "model": "claude-opus-4-6", "efforts": ["low", "medium", "high", "max"] }
   ],
-  "gptModels": ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"],
+  "gptModels": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"],
   "gptEfforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
   "gptModelEfforts": [
     { "model": "gpt-6-astra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"] },
@@ -360,7 +360,7 @@ effort に対応するモデルと、その値は次のとおりである。
 | モデル | 選べる effort |
 |---|---|
 | `claude-fable-5-2`、`claude-fable-5-1`、`claude-fable-5` | low、medium、high、xhigh、max |
-| `claude-opus-5-5`、`claude-opus-5`、`claude-sonnet-5-5`、`claude-sonnet-5`、`claude-haiku-5-5` | low、medium、high、xhigh、max |
+| `claude-opus-5-6`、`claude-opus-5-5`、`claude-opus-5`、`claude-sonnet-5-6`、`claude-sonnet-5-5`、`claude-sonnet-5`、`claude-haiku-5-5` | low、medium、high、xhigh、max |
 | `claude-opus-4-8`、`claude-opus-4-7` | low、medium、high、xhigh、max |
 | `claude-opus-4-6`、`claude-sonnet-4-6` | low、medium、high、max |
 
@@ -375,6 +375,7 @@ Claude Code 自身が、対応しない effort をこの規則で落として実
 GPT 側と同じく、読み込んだ直後は定義ファイルの値をそのまま表示する。
 
 この対応表は Claude Code の公式ドキュメント [Model configuration](https://code.claude.com/docs/en/model-config)(2026-09-09 時点)による。
+`claude-opus-5-6` と `claude-sonnet-5-6` の値は、Claude API の公式ドキュメント [Effort](https://platform.claude.com/docs/en/build-with-claude/effort)(2026-12-30 時点)による。
 モデルが増えたときは `choices.json` の `claudeModels` と `claudeModelEfforts` を書き換える。
 モデル ID は、導入済みの Claude Code が保持している値を使う。
 
