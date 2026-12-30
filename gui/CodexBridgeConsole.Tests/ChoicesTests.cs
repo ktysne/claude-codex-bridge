@@ -19,8 +19,10 @@ namespace CodexBridgeConsole.Tests
                         "claude-fable-5-2",
                         "claude-fable-5-1",
                         "claude-fable-5",
+                        "claude-opus-5-6",
                         "claude-opus-5-5",
                         "claude-opus-5",
+                        "claude-sonnet-5-6",
                         "claude-sonnet-5-5",
                         "claude-sonnet-5",
                         "claude-haiku-5-5",
@@ -32,11 +34,15 @@ namespace CodexBridgeConsole.Tests
                     },
                     choices.ClaudeModels);
                 Assert.Equal(new[] { "low", "medium", "high", "xhigh", "max" }, choices.ClaudeEfforts);
-                Assert.Equal(new[] { "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5" }, choices.GptModels);
+                Assert.Equal(new[] { "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5" }, choices.GptModels);
                 Assert.Equal(new[] { "low", "medium", "high", "xhigh", "max", "ultra" }, choices.GptEfforts);
                 var expectedGptEfforts = new Dictionary<string, string[]>
                 {
+                    { "gpt-6.3-astra", new[] { "low", "medium", "high", "xhigh", "max", "ultra" } },
+                    { "gpt-6.2-sol", new[] { "low", "medium", "high", "xhigh", "max", "ultra" } },
+                    { "gpt-6.2-astra", new[] { "low", "medium", "high", "xhigh", "max", "ultra" } },
                     { "gpt-6.1-sol", new[] { "low", "medium", "high", "xhigh", "max", "ultra" } },
+                    { "gpt-6.1-terra", new[] { "low", "medium", "high", "xhigh", "max", "ultra" } },
                     { "gpt-6-astra", new[] { "low", "medium", "high", "xhigh", "max", "ultra" } },
                     { "gpt-6-sol", new[] { "low", "medium", "high", "xhigh", "max", "ultra" } },
                     { "gpt-6-luna", new[] { "low", "medium", "high", "xhigh", "max" } },
@@ -87,8 +93,11 @@ namespace CodexBridgeConsole.Tests
             }
         }
 
-        [Fact]
-        public void ClaudeEffortsFor_ReturnsFiveLevelsForModelThatSupportsXhigh()
+        [Theory]
+        [InlineData("claude-opus-5-6")]
+        [InlineData("claude-opus-5-5")]
+        [InlineData("claude-sonnet-5-6")]
+        public void ClaudeEffortsFor_ReturnsFiveLevelsForModelThatSupportsXhigh(string model)
         {
             using (var directory = new TemporaryDirectory())
             {
@@ -96,7 +105,7 @@ namespace CodexBridgeConsole.Tests
 
                 Assert.Equal(
                     new[] { "low", "medium", "high", "xhigh", "max" },
-                    choices.ClaudeEffortsFor("claude-opus-5-5"));
+                    choices.ClaudeEffortsFor(model));
             }
         }
 

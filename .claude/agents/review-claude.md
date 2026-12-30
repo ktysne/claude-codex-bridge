@@ -1,7 +1,7 @@
 ---
 name: review-claude
 description: 'クロスレビューで、実装者が Codex のときは別ベンダーのレビュアー、実装者が Claude のときは同ベンダーの客観レビュアーとして使う、読み取り専用の Claude のレビュー担当。Codex へ委譲しない。'
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: medium
 tools: Read, Grep, Glob
 ---
